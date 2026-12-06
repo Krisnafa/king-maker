@@ -704,20 +704,70 @@ function updateSafeInsets() {
   }
 }
 
-function requestFullAppFullscreen() {
+function isFullscreenActive() {
+  return Boolean(
+    document.fullscreenElement ||
+    document.webkitFullscreenElement ||
+    document.mozFullScreenElement ||
+    document.msFullscreenElement
+  );
+}
+
+function exitAppFullscreen() {
   try {
-    const el = document.documentElement;
-    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-      if (el.requestFullscreen) {
-        el.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
-      } else if (el.webkitRequestFullscreen) {
-        el.webkitRequestFullscreen();
-      }
+    if (document.exitFullscreen) {
+      return document.exitFullscreen();
     }
-    if (!isDesktopWide() && screen.orientation && screen.orientation.lock) {
-      screen.orientation.lock("portrait").catch(() => {});
+    if (document.webkitExitFullscreen) {
+      return document.webkitExitFullscreen();
+    }
+    if (document.mozCancelFullScreen) {
+      return document.mozCancelFullScreen();
+    }
+    if (document.msExitFullscreen) {
+      return document.msExitFullscreen();
     }
   } catch (e) {}
+  return Promise.resolve();
+}
+
+function requestFullAppFullscreen(force = false) {
+  try {
+    if (!force && isFullscreenActive()) {
+      return Promise.resolve(true);
+    }
+
+    const targets = [document.documentElement, canvas].filter(Boolean);
+    for (const el of targets) {
+      const req =
+        el.requestFullscreen ||
+        el.webkitRequestFullscreen ||
+        el.mozRequestFullScreen ||
+        el.msRequestFullscreen;
+
+      if (typeof req === "function") {
+        let res;
+        try {
+          res = req.call(el, { navigationUI: "hide" });
+        } catch (_) {
+          res = req.call(el);
+        }
+
+        const lockPromise =
+          !isDesktopWide() && screen.orientation && screen.orientation.lock
+            ? screen.orientation.lock("portrait").catch(() => {})
+            : Promise.resolve();
+
+        if (res && typeof res.then === "function") {
+          return res
+            .then(() => lockPromise.then(() => true))
+            .catch(() => false);
+        }
+        return lockPromise.then(() => true);
+      }
+    }
+  } catch (e) {}
+  return Promise.resolve(false);
 }
 
 function fitText(text, maxWidth) {
@@ -4581,11 +4631,20 @@ function drawSettingsScreen() {
     {
       title: "Layar Penuh (Fullscreen)",
       desc: "Sembunyikan bar status browser/webview",
-      val: (document.fullscreenElement || document.webkitFullscreenElement) ? "PENUH" : "AKTIFKAN",
-      active: Boolean(document.fullscreenElement || document.webkitFullscreenElement),
-      toggle: () => {
-        requestFullAppFullscreen();
-        showToast("Mode layar penuh diaktifkan");
+      val: isFullscreenActive() ? "PENUH" : "AKTIFKAN",
+      active: isFullscreenActive(),
+      toggle: async () => {
+        if (isFullscreenActive()) {
+          await exitAppFullscreen();
+          showToast("Mode layar penuh dinonaktifkan");
+        } else {
+          const ok = await requestFullAppFullscreen(true);
+          showToast(
+            ok
+              ? "Mode layar penuh diaktifkan"
+              : "Fullscreen diblokir browser/webview ini"
+          );
+        }
       }
     }
   ];
