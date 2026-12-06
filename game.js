@@ -671,6 +671,28 @@ function syncAudioSettings() {
 let safeTop = 0;
 let safeBottom = 0;
 
+function isDesktopWide() {
+  return w >= 780 && w > h * 1.15;
+}
+
+function getLayoutMetrics() {
+  const desktop = isDesktopWide();
+  const pad = desktop ? 16 : Math.min(10, w * 0.028);
+  const contentW = desktop
+    ? Math.min(960, w - pad * 2)
+    : Math.min(540, w - pad * 2);
+  const left = (w - contentW) / 2;
+  return { desktop, pad, contentW, left };
+}
+
+function getModalWidth(baseMax = 436) {
+  if (isDesktopWide()) {
+    return Math.min(Math.max(baseMax, 520), w - 40);
+  }
+  return Math.min(baseMax, w - 20);
+}
+
+
 function updateSafeInsets() {
   const vv = window.visualViewport;
   if (vv) {
@@ -692,7 +714,7 @@ function requestFullAppFullscreen() {
         el.webkitRequestFullscreen();
       }
     }
-    if (screen.orientation && screen.orientation.lock) {
+    if (!isDesktopWide() && screen.orientation && screen.orientation.lock) {
       screen.orientation.lock("portrait").catch(() => {});
     }
   } catch (e) {}
@@ -1045,6 +1067,19 @@ function drawFlatBackground() {
   ctx.fillRect(0, groundY, w, 56);
   ctx.fillStyle = "#0F172A";
   ctx.fillRect(0, groundY, w, 3);
+
+  const showCredit = app.screen === "menu" || app.screen === "setup";
+  if (showCredit) {
+    const creditW = Math.min(168, w - 24);
+    const creditH = 22;
+    const creditX = cx - creditW / 2;
+    const creditY = groundY + 14;
+    drawFlatPanel(creditX, creditY, creditW, creditH, "#0F172A", 99, 0);
+    ctx.fillStyle = "#FBBF24";
+    ctx.font = "800 10px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    drawFittedText("By Gamer ID 62", cx, creditY + 14.5, creditW - 14);
+  }
 }
 
 function drawVectorCloud(x, y, scale) {
@@ -1066,7 +1101,7 @@ function drawMainMenu() {
   drawFlatBackground();
 
   const pad = Math.min(20, w * 0.05);
-  const panelW = Math.min(420, w - pad * 2);
+  const panelW = isDesktopWide() ? Math.min(520, w - pad * 2) : Math.min(420, w - pad * 2);
   const left = (w - panelW) / 2;
   const titleY = Math.max(36, h * 0.09);
 
@@ -1181,7 +1216,7 @@ function drawHallOfFameOverlay(g) {
   ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
   ctx.fillRect(0, 0, w, h);
 
-  const mw = Math.min(430, w - 20);
+  const mw = getModalWidth(430);
   const maxAvailH = h - safeTop - safeBottom - 20;
   const mh = Math.min(360, Math.max(280, maxAvailH));
   const mx = (w - mw) / 2;
@@ -1286,7 +1321,7 @@ function drawPartySetupScreen() {
   drawFlatBackground();
 
   const pad = Math.min(14, w * 0.035);
-  const panelW = Math.min(460, w - pad * 2);
+  const panelW = isDesktopWide() ? Math.min(560, w - pad * 2) : Math.min(460, w - pad * 2);
   const left = (w - panelW) / 2;
 
   const safeTopEdge = Math.max(6, safeTop + 6);
@@ -1921,13 +1956,19 @@ function drawGameplayScreen() {
   ctx.fillStyle = "#E2E8F0";
   ctx.fillRect(0, 0, w, h);
 
-  const pad = Math.min(10, w * 0.028);
-  const contentW = Math.min(540, w - pad * 2);
-  const left = (w - contentW) / 2;
+  const { desktop, pad, contentW, left } = getLayoutMetrics();
 
   const bannerY = pad + safeTop;
   const bannerH = 56;
-  drawFlatPanel(left, bannerY, contentW, bannerH, "#FFFFFF", 12, 3);
+  const hdrGap = 8;
+  const bannerX = left;
+  const bannerW = desktop ? Math.floor((contentW - hdrGap) * 0.44) : contentW;
+  const topX = desktop ? left + bannerW + hdrGap : left;
+  const topW = desktop ? contentW - bannerW - hdrGap : contentW;
+  const topY = desktop ? bannerY : bannerY + bannerH + 6;
+  const topBarH = 56;
+
+  drawFlatPanel(bannerX, bannerY, bannerW, bannerH, "#FFFFFF", 12, 3);
 
   const founderCadre = Array.isArray(g.roster) ? g.roster.find(r => r.id === "founder") : null;
   const ketumName = (founderCadre && founderCadre.name) || g.ketumNama || "Ketua Umum";
@@ -1935,7 +1976,7 @@ function drawGameplayScreen() {
   const ketumSkin = (founderCadre && founderCadre.skin) || (ketumGender === "female" ? "#FED7AA" : "#FDBA74");
   const ketumSuit = (founderCadre && founderCadre.suit) || g.color;
 
-  drawCandidateAvatar(left + 26, bannerY + bannerH / 2, 36, ketumSkin, ketumSuit, ketumGender);
+  drawCandidateAvatar(bannerX + 26, bannerY + bannerH / 2, 36, ketumSkin, ketumSuit, ketumGender);
 
   const curSeatsBanner = calculateSeats(g);
   let ketumRankText = `Ketua Umum ${g.singkatan} • Partai Non-Parlemen`;
@@ -1950,30 +1991,28 @@ function drawGameplayScreen() {
   ctx.textAlign = "left";
   ctx.fillStyle = "#0F172A";
   ctx.font = "900 14.5px system-ui, sans-serif";
-  drawFittedText(ketumName, left + 53, bannerY + 25, contentW - 70);
+  drawFittedText(ketumName, bannerX + 53, bannerY + 25, bannerW - 70);
 
   ctx.fillStyle = "#475569";
   ctx.font = "700 10px system-ui, sans-serif";
-  drawFittedText(ketumRankText, left + 53, bannerY + 42, contentW - 70);
+  drawFittedText(ketumRankText, bannerX + 53, bannerY + 42, bannerW - 70);
 
-  const topY = bannerY + bannerH + 6;
-  const topBarH = 56;
-  drawFlatPanel(left, topY, contentW, topBarH, "#FFFFFF", 12, 3);
-  drawPartyEmblem(left + 26, topY + topBarH / 2, 36, g.color, g.logo);
+  drawFlatPanel(topX, topY, topW, topBarH, "#FFFFFF", 12, 3);
+  drawPartyEmblem(topX + 26, topY + topBarH / 2, 36, g.color, g.logo);
 
   const yearOffset = Math.floor((g.kuartal - 1) / 4);
   const qInYear = ((g.kuartal - 1) % 4) + 1;
   const sisaPemilu = 13 - g.kuartal;
   const baseYear = 2026 + ((g.termCount || 1) - 1) * 3;
 
-  const btnMiniW = 38;
+  const btnMiniW = desktop ? 46 : 38;
   const btnMiniGap = 4;
   const btnMiniH = 30;
-  const menuBtnX = left + contentW - btnMiniW - 8;
+  const menuBtnX = topX + topW - btnMiniW - 8;
   const saveBtnX = menuBtnX - btnMiniW - btnMiniGap;
   const hofBtnX = saveBtnX - btnMiniW - btnMiniGap;
   const miniY = topY + (topBarH - btnMiniH) / 2;
-  const titleX = left + 53;
+  const titleX = topX + 53;
   const titleMaxW = Math.max(80, hofBtnX - titleX - 6);
 
   ctx.textAlign = "left";
@@ -2026,8 +2065,8 @@ function drawGameplayScreen() {
 
   if (typeof g.opiniPublik !== "number") g.opiniPublik = 60;
   if (typeof g.risikoSkandal !== "number") g.risikoSkandal = 15;
-  const hudY = topY + 63;
-  const hudGap = 5;
+  const hudY = topY + topBarH + 7;
+  const hudGap = desktop ? 8 : 5;
   const hudW = (contentW - hudGap * 4) / 5;
   const hudH = 48;
   const seats = calculateSeats(g);
@@ -2056,7 +2095,7 @@ function drawGameplayScreen() {
     ctx.fillText(st.val, sx + hudW / 2, hudY + 37);
   });
 
-  const tabGap = 5;
+  const tabGap = desktop ? 8 : 5;
   const tabW = (contentW - tabGap * 3) / 4;
   const tabH = 38;
   const nextBtnH = 46;
@@ -2068,14 +2107,35 @@ function drawGameplayScreen() {
   const bodyGap = 8;
   const bodyH = Math.max(120, botTop - bodyTop - bodyGap);
 
-  if (app.gameTab === "markas") {
-    drawTabMarkas(left, bodyTop, contentW, bodyH, g, seats);
-  } else if (app.gameTab === "dapil") {
-    drawTabDapil(left, bodyTop, contentW, bodyH, g);
-  } else if (app.gameTab === "kader") {
-    drawTabKader(left, bodyTop, contentW, bodyH, g);
-  } else if (app.gameTab === "manuver") {
-    drawTabManuver(left, bodyTop, contentW, bodyH, g);
+  if (desktop) {
+    const colGap = 10;
+    const leftColW = Math.floor((contentW - colGap) * 0.52);
+    const rightColX = left + leftColW + colGap;
+    const rightColW = contentW - leftColW - colGap;
+
+    // Kolom Kiri PC: Parlemen / Dapil
+    if (app.gameTab === "dapil") {
+      drawTabDapil(left, bodyTop, leftColW, bodyH, g);
+    } else {
+      drawTabMarkas(left, bodyTop, leftColW, bodyH, g, seats);
+    }
+
+    // Kolom Kanan PC: Kader / Operasi Politik
+    if (app.gameTab === "manuver") {
+      drawTabManuver(rightColX, bodyTop, rightColW, bodyH, g);
+    } else {
+      drawTabKader(rightColX, bodyTop, rightColW, bodyH, g);
+    }
+  } else {
+    if (app.gameTab === "markas") {
+      drawTabMarkas(left, bodyTop, contentW, bodyH, g, seats);
+    } else if (app.gameTab === "dapil") {
+      drawTabDapil(left, bodyTop, contentW, bodyH, g);
+    } else if (app.gameTab === "kader") {
+      drawTabKader(left, bodyTop, contentW, bodyH, g);
+    } else if (app.gameTab === "manuver") {
+      drawTabManuver(left, bodyTop, contentW, bodyH, g);
+    }
   }
 
   const coalitionSeatsNow = getCoalitionSeats(g, seats);
@@ -2742,7 +2802,7 @@ function drawActionLoaderOverlay(g) {
   ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
   ctx.fillRect(0, 0, w, h);
 
-  const mw = Math.min(430, w - 22);
+  const mw = getModalWidth(430);
   const maxAvailH = h - safeTop - safeBottom - 20;
   const mh = Math.min(390, Math.max(310, maxAvailH));
   const mx = (w - mw) / 2;
@@ -3343,7 +3403,7 @@ function drawCadreProfileOverlay(g) {
   ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
   ctx.fillRect(0, 0, w, h);
 
-  const mw = Math.min(420, w - 20);
+  const mw = getModalWidth(420);
   const maxAvailH = h - safeTop - safeBottom - 20;
   const mh = Math.min(canGift ? 425 : 365, Math.max(300, maxAvailH));
   const mx = (w - mw) / 2;
@@ -3504,7 +3564,7 @@ function drawNewsDetailOverlay(g) {
   ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
   ctx.fillRect(0, 0, w, h);
 
-  const mw = Math.min(430, w - 20);
+  const mw = getModalWidth(430);
   const maxAvailH = h - safeTop - safeBottom - 20;
   const mh = Math.min(420, Math.max(330, maxAvailH));
   const mx = (w - mw) / 2;
@@ -3595,7 +3655,7 @@ function drawEventOverlay(g) {
   const desiredH = 114 + optsBlockH + 16;
   const maxEvH = h - safeTop - safeBottom - 20;
   const modalH = Math.min(desiredH, Math.max(220, maxEvH));
-  const mw = Math.min(436, w - 20);
+  const mw = getModalWidth(436);
   const mx = (w - mw) / 2;
   const my = safeTop + Math.max(8, (maxEvH - modalH) / 2);
 
@@ -3829,7 +3889,7 @@ function drawElectionOverlay(g) {
 
   const maxElH = h - safeTop - safeBottom - 16;
   const modalH = Math.min(desiredElH, Math.max(220, maxElH));
-  const mw = Math.min(430, w - 20);
+  const mw = getModalWidth(430);
   const mx = (w - mw) / 2;
   const my = safeTop + Math.max(8, (maxElH - modalH) / 2);
 
@@ -4307,7 +4367,7 @@ function drawSaveLoadScreen() {
   drawFlatBackground();
 
   const pad = Math.min(18, w * 0.045);
-  const panelW = Math.min(460, w - pad * 2);
+  const panelW = isDesktopWide() ? Math.min(560, w - pad * 2) : Math.min(460, w - pad * 2);
   const left = (w - panelW) / 2;
   const top = Math.max(24, h * 0.07);
 
@@ -4463,7 +4523,7 @@ function drawSettingsScreen() {
   drawFlatBackground();
 
   const pad = Math.min(18, w * 0.045);
-  const panelW = Math.min(460, w - pad * 2);
+  const panelW = isDesktopWide() ? Math.min(560, w - pad * 2) : Math.min(460, w - pad * 2);
   const left = (w - panelW) / 2;
   const top = Math.max(24, h * 0.07);
 
