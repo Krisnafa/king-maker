@@ -1996,6 +1996,110 @@ function drawParliamentArc(cx, cy, outerR, innerR, shares) {
   ctx.restore();
 }
 
+function projectNextQuarter(g) {
+  const diffCfg = getGameDifficulty(g);
+  const focusRegion = DAPIL_REGIONS.find(r => r.id === g.dapilFocus) || DAPIL_REGIONS[0];
+  const ideoPerk = getIdeologyPerk(g);
+  const curOpini = typeof g.opiniPublik === "number" ? g.opiniPublik : 60;
+  const curRisk = typeof g.risikoSkandal === "number" ? g.risikoSkandal : 15;
+
+  let bonusElek = 0;
+  let bonusKas = 0.25 * diffCfg.kasMult;
+  let riskDelta = diffCfg.riskAdd;
+  let opiniGainFromCadres = 0;
+
+  if (g.cabinetPortfolio) {
+    if (g.cabinetPortfolio.kasPerQ) bonusKas += g.cabinetPortfolio.kasPerQ;
+    if (g.cabinetPortfolio.opiniPerQ) opiniGainFromCadres += g.cabinetPortfolio.opiniPerQ;
+    if (g.cabinetPortfolio.elekPerQ) bonusElek += g.cabinetPortfolio.elekPerQ;
+    if (g.cabinetPortfolio.riskPerQ) riskDelta += g.cabinetPortfolio.riskPerQ;
+  }
+
+  let korupsiKasDrain = 0;
+  (g.roster || []).forEach(c => {
+    const lvl = typeof c.level === "number" ? c.level : 1;
+    const loy = typeof c.loyalty === "number" ? c.loyalty : (c.id === "founder" ? 96 : 70);
+    const lvlBonusMult = 1 + (lvl - 1) * 0.18;
+
+    if (c.id !== "founder" && loy < 45) {
+      const leakAmt = loy < 25 ? 0.65 : 0.35;
+      korupsiKasDrain = +(korupsiKasDrain + leakAmt).toFixed(2);
+      riskDelta += loy < 25 ? 5 : 3;
+    }
+
+    if (c.task === "kampanye") {
+      const swingBoost = 1 + (focusRegion.swing - 1) * (ideoPerk.campMult > 1.1 ? 0.35 : 0.15);
+      bonusElek += (c.power || 3) * 0.24 * focusRegion.swing * swingBoost * lvlBonusMult * ideoPerk.campMult;
+      if (lvl >= 2) {
+        if (c.id === "c1" || c.id === "c6") bonusElek += 0.35 * ideoPerk.campMult;
+        if (c.id === "c4") opiniGainFromCadres += 2;
+        if (c.id === "founder") bonusElek += 0.20 * ideoPerk.campMult;
+      }
+    } else {
+      bonusKas += (c.fund || 0.4) * lvlBonusMult * ideoPerk.fundMult;
+      riskDelta += 4;
+      if (lvl >= 2 && c.id === "c2") {
+        bonusKas += 0.35 * ideoPerk.fundMult;
+      }
+    }
+
+    if (lvl >= 2 && c.id === "c5") {
+      riskDelta -= 4;
+    }
+  });
+
+  if (korupsiKasDrain > 0) {
+    bonusKas -= korupsiKasDrain;
+  }
+
+  const alliesCount = Array.isArray(g.coalitionAllies) ? g.coalitionAllies.length : 0;
+  if (alliesCount > 0) {
+    bonusKas -= +(alliesCount * 0.4).toFixed(1);
+  }
+
+  const opiniMod = (curOpini - 55) * 0.024;
+  const scandalDrag = curRisk >= 70 ? -1.8 : curRisk >= 50 ? -1.0 : 0;
+  const incumbentFatigue = (g.presidentName ? -0.85 : 0) + (g.elektabilitas >= 35 ? -0.75 : g.elektabilitas >= 24 ? -0.35 : 0);
+  bonusElek = (bonusElek + opiniMod) * diffCfg.elekMult + scandalDrag + incumbentFatigue;
+
+  if (g.presidentName) {
+    riskDelta += 4;
+  }
+
+  const debtInterest = g.kas < 0 ? +(Math.abs(g.kas) * 0.12 + 0.2).toFixed(1) : 0;
+  if (debtInterest > 0) {
+    riskDelta += 5;
+  }
+
+  const nextRisk = Math.min(100, Math.max(0, Math.round(curRisk + riskDelta)));
+  const nextOpini = Math.min(
+    100,
+    Math.max(
+      0,
+      Math.round(
+        curOpini +
+          opiniGainFromCadres -
+          diffCfg.opiniDecay -
+          (nextRisk >= 55 ? 5 : 0) -
+          (g.presidentName ? 2 : 0) -
+          (debtInterest > 0 ? 3 : 0)
+      )
+    )
+  );
+  const netKas = +(bonusKas - debtInterest).toFixed(1);
+  const netElek = +bonusElek.toFixed(1);
+
+  return {
+    netKas,
+    netElek,
+    opiniDelta: nextOpini - curOpini,
+    riskDelta: nextRisk - curRisk,
+    hasKorupsi: korupsiKasDrain > 0,
+    hasCoalitionUpkeep: alliesCount > 0,
+    hasDebtInterest: debtInterest > 0
+  };
+}
+
 function drawGameplayScreen() {
   const g = app.activeGame;
   if (!g) {
@@ -2132,18 +2236,58 @@ function drawGameplayScreen() {
     { label: "KURSI", val: `${seats}`, bg: seats >= 116 ? "#FDE047" : "#EDE9FE" }
   ];
 
+  const proj = projectNextQuarter(g);
+  const fmtSigned = (num, suffix = "") => `${num >= 0 ? "+" : ""}${num}${suffix}`;
+
   hudStats.forEach((st, idx) => {
     const sx = left + idx * (hudW + hudGap);
     drawFlatPanel(sx, hudY, hudW, hudH, st.bg, 9, 2);
     ctx.textAlign = "center";
     ctx.fillStyle = "#334155";
-    ctx.font = "800 9px system-ui, sans-serif";
-    ctx.fillText(st.label, sx + hudW / 2, hudY + 17);
+    ctx.font = "800 8.5px system-ui, sans-serif";
+    ctx.fillText(st.label, sx + hudW / 2, hudY + 14.5);
 
     ctx.fillStyle = "#0F172A";
-    ctx.font = "900 13px system-ui, sans-serif";
-    ctx.fillText(st.val, sx + hudW / 2, hudY + 37);
+    ctx.font = "900 12.5px system-ui, sans-serif";
+    ctx.fillText(st.val, sx + hudW / 2, hudY + 29.5);
+
+    let deltaText = "";
+    let deltaColor = "#475569";
+    if (idx === 0) {
+      deltaText = `${fmtSigned(proj.netKas.toFixed(1), "M")}/Q`;
+      deltaColor = proj.netKas >= 0 ? "#047857" : "#B91C1C";
+    } else if (idx === 1) {
+      deltaText = `${fmtSigned(proj.netElek.toFixed(1), "%")}/Q`;
+      deltaColor = proj.netElek >= 0 ? "#0369A1" : "#B91C1C";
+    } else if (idx === 2) {
+      deltaText = `${fmtSigned(proj.opiniDelta)}/Q`;
+      deltaColor = proj.opiniDelta >= 0 ? "#047857" : "#B91C1C";
+    } else if (idx === 3) {
+      deltaText = `${fmtSigned(proj.riskDelta)}%`;
+      deltaColor = proj.riskDelta <= 0 ? "#047857" : "#B91C1C";
+    } else if (idx === 4) {
+      deltaText = g.aksiSisa > 0 ? `${g.aksiSisa} Aksi` : "Aksi Habis";
+      deltaColor = g.aksiSisa > 0 ? "#334155" : "#B45309";
+    }
+
+    ctx.fillStyle = deltaColor;
+    ctx.font = "800 8px system-ui, sans-serif";
+    drawFittedText(deltaText, sx + hudW / 2, hudY + 42.5, hudW - 6);
   });
+
+  const projStripY = hudY + hudH + 5;
+  const projStripH = 22;
+  drawFlatPanel(left, projStripY, contentW, projStripH, "#F8FAFC", 7, 0);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#334155";
+  ctx.font = "800 9px system-ui, sans-serif";
+  const warnTags = [];
+  if (proj.hasKorupsi) warnTags.push("Korupsi Kader");
+  if (proj.hasDebtInterest) warnTags.push("Bunga Utang");
+  if (proj.hasCoalitionUpkeep) warnTags.push(`Koalisi -${(g.coalitionAllies.length * 0.4).toFixed(1)}M`);
+  const warnSuffix = warnTags.length > 0 ? ` • ⚠️ ${warnTags.join(", ")}` : "";
+  const projSummary = `EST. KUARTAL DEPAN: Kas ${fmtSigned(proj.netKas.toFixed(1), "M")} • Suara ${fmtSigned(proj.netElek.toFixed(1), "%")} • Opini ${fmtSigned(proj.opiniDelta)} • Risiko ${fmtSigned(proj.riskDelta, "%")}${warnSuffix}`;
+  drawFittedText(projSummary, left + 10, projStripY + 14.5, contentW - 20);
 
   const tabGap = desktop ? 8 : 5;
   const tabW = (contentW - tabGap * 3) / 4;
@@ -2153,7 +2297,7 @@ function drawGameplayScreen() {
   const nextY = h - pad - safeBottom - nextBtnH;
   const botTop = nextY - nextBtnGap - tabH;
 
-  const bodyTop = hudY + hudH + 8;
+  const bodyTop = projStripY + projStripH + 6;
   const bodyGap = 8;
   const bodyH = Math.max(120, botTop - bodyTop - bodyGap);
 
@@ -4737,6 +4881,22 @@ canvas.addEventListener("pointerdown", (e) => {
       playClickSound();
       b.onClick();
       break;
+    }
+  }
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const g = app.activeGame;
+    if (g && g.showNewsModal) {
+      g.showNewsModal = false;
+      playClickSound();
+    } else if (g && g.selectedCadreProfile) {
+      g.selectedCadreProfile = null;
+      playClickSound();
+    } else if (app.showHallOfFame) {
+      app.showHallOfFame = false;
+      playClickSound();
     }
   }
 });
