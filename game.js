@@ -543,12 +543,6 @@ function createNewGameState(nama, singkatan, color, logo, ideologiObj, ketumNama
       }
     ],
     showNewsModal: false,
-    showDissolveModal: false,
-    dissolvedRecap: null,
-    peakKas: ideologiObj.kas,
-    peakLobi: ideologiObj.lobi,
-    totalActionsTaken: 0,
-    totalRecruited: 0,
     activeEvent: null,
     electionResult: null
   };
@@ -1764,8 +1758,6 @@ function advanceQuarter() {
   const curSeatsNow = calculateSeats(g);
   g.peakSeats = Math.max(g.peakSeats || 0, curSeatsNow);
   g.peakElek = +Math.max(g.peakElek || 0, g.elektabilitas).toFixed(1);
-  g.peakKas = +Math.max(typeof g.peakKas === "number" ? g.peakKas : g.kas, g.kas).toFixed(1);
-  g.peakLobi = Math.max(typeof g.peakLobi === "number" ? g.peakLobi : g.lobi, g.lobi);
 
   if (g.kuartal > 12) {
     // Hitung perolehan kursi berdasarkan hasil Pemilu sekarang (status pasca-Pemilu)
@@ -1919,248 +1911,6 @@ function drawParliamentArc(cx, cy, outerR, innerR, shares) {
   ctx.restore();
 }
 
-function buildDissolutionRecap(g) {
-  const term = g.termCount || 1;
-  const elapsedQuarters = (term - 1) * 12 + (g.kuartal || 1);
-  const yearOffset = Math.floor(((g.kuartal || 1) - 1) / 4);
-  const qInYear = (((g.kuartal || 1) - 1) % 4) + 1;
-  const startYear = 2026;
-  const endYear = 2026 + (term - 1) * 3 + yearOffset;
-  const curSeats = calculateSeats(g);
-  const peakSeats = Math.max(g.peakSeats || 0, curSeats);
-  const peakElek = +Math.max(g.peakElek || 0, g.elektabilitas || 0).toFixed(1);
-  const peakKas = +Math.max(typeof g.peakKas === "number" ? g.peakKas : 0, g.kas || 0).toFixed(1);
-  const peakLobi = Math.max(typeof g.peakLobi === "number" ? g.peakLobi : 0, g.lobi || 0);
-  const totalActions = g.totalActionsTaken || 0;
-  const totalRecruited = g.totalRecruited || Math.max(0, (g.roster ? g.roster.length : 1) - 1);
-  const billsCount = Array.isArray(g.enactedBills) ? g.enactedBills.length : 0;
-  const kabStatus = g.presidentName
-    ? `Presiden RI (${g.presidentName})`
-    : (g.cabinetPortfolio && g.cabinetPortfolio.title)
-      ? g.cabinetPortfolio.title
-      : (curSeats >= 23 ? "Fraksi Parlemen Non-Kabinet" : "Ekstra-Parlemen");
-
-  let reason = "Dibubarkan atas keputusan Ketua Umum";
-  if ((g.risikoSkandal || 0) >= 100) {
-    reason = "Dibubarkan akibat Krisis & Risiko Skandal 100%";
-  } else if ((g.kas || 0) < -5) {
-    reason = "Dibubarkan akibat Tekanan Utang & Kas Defisit";
-  }
-
-  return {
-    partai: g.partai,
-    singkatan: g.singkatan,
-    ketumNama: ((g.roster && g.roster.find(r => r.id === "founder")) || {}).name || g.ketumNama || "Ketua Umum",
-    ideologi: g.ideologi || "-",
-    color: g.color || "#E11D48",
-    logo: g.logo || "bintang",
-    periodeText: `Q1 ${startYear} – Q${qInYear} ${endYear} (${elapsedQuarters} Kuartal)`,
-    finalSeats: curSeats,
-    finalElek: +(g.elektabilitas || 0).toFixed(1),
-    finalKas: +(g.kas || 0).toFixed(1),
-    finalRisk: g.risikoSkandal || 0,
-    peakSeats,
-    peakElek,
-    peakKas,
-    peakLobi,
-    totalActions,
-    totalRecruited,
-    billsCount,
-    kabStatus,
-    reason
-  };
-}
-
-function confirmDissolveParty(g) {
-  const recap = buildDissolutionRecap(g);
-  g.showDissolveModal = false;
-  g.dissolvedRecap = recap;
-  g.activeEvent = null;
-  g.selectedCadreProfile = null;
-  g.showNewsModal = false;
-  app.showHallOfFame = false;
-  playAlertSound();
-  showToast(`${recap.partai} resmi dibubarkan.`);
-}
-
-function drawDissolveConfirmOverlay(g) {
-  ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
-  ctx.fillRect(0, 0, w, h);
-
-  const mw = Math.min(410, w - 22);
-  const maxAvailH = h - safeTop - safeBottom - 20;
-  const mh = Math.min(278, Math.max(230, maxAvailH));
-  const mx = (w - mw) / 2;
-  const my = safeTop + Math.max(8, (maxAvailH - mh) / 2);
-
-  drawFlatPanel(mx, my, mw, mh, "#FFFFFF", 14, 5);
-
-  drawFlatPanel(mx + 14, my + 14, 152, 24, "#FECDD3", 99, 0);
-  ctx.fillStyle = "#9F1239";
-  ctx.font = "800 9.5px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("KONFIRMASI PEMBUBARAN", mx + 90, my + 30);
-
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#0F172A";
-  ctx.font = "900 15px system-ui, sans-serif";
-  drawFittedText(`Bubarkan ${g.partai}?`, mx + 14, my + 60, mw - 28);
-
-  ctx.fillStyle = "#334155";
-  ctx.font = "600 11px system-ui, sans-serif";
-  drawWrappedText(
-    `Keputusan ini mengakhiri perjalanan ${g.partai} (${g.singkatan}) di bawah komando ${g.ketumNama || "Ketua Umum"} dan menampilkan rekap lengkap selama partai berdiri.`,
-    mx + 14,
-    my + 80,
-    mw - 28,
-    15,
-    3
-  );
-
-  drawFlatPanel(mx + 14, my + 132, mw - 28, 42, "#FEF2F2", 9, 0);
-  ctx.fillStyle = "#991B1B";
-  ctx.font = "800 9.5px system-ui, sans-serif";
-  drawFittedText(`Posisi Saat Ini: Kas Rp ${Number(g.kas || 0).toFixed(1)}M • Suara ${Number(g.elektabilitas || 0).toFixed(1)}% • Risiko ${g.risikoSkandal || 0}%`, mx + 20, my + 150, mw - 40);
-  ctx.fillStyle = "#7F1D1D";
-  ctx.font = "700 9px system-ui, sans-serif";
-  drawFittedText("Setelah dibubarkan, rekap sejarah partai akan ditampilkan.", mx + 20, my + 165, mw - 40);
-
-  const btnY = my + mh - 54;
-  const gap = 10;
-  const btnW = (mw - 28 - gap) / 2;
-  const btnH = 40;
-
-  drawFlatPanel(mx + 14, btnY, btnW, btnH, "#F1F5F9", 10, 3);
-  ctx.fillStyle = "#0F172A";
-  ctx.font = "800 11.5px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("BATAL", mx + 14 + btnW / 2, btnY + 24);
-  addButton(mx + 14, btnY, btnW, btnH, () => {
-    g.showDissolveModal = false;
-  });
-
-  const confirmX = mx + 14 + btnW + gap;
-  drawFlatPanel(confirmX, btnY, btnW, btnH, "#EF4444", 10, 3);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "900 11.5px system-ui, sans-serif";
-  ctx.fillText("BUBARKAN", confirmX + btnW / 2, btnY + 24);
-  addButton(confirmX, btnY, btnW, btnH, () => {
-    confirmDissolveParty(g);
-  });
-}
-
-function drawDissolvedRecapOverlay(g) {
-  const r = g.dissolvedRecap;
-  if (!r) return;
-
-  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-  ctx.fillRect(0, 0, w, h);
-
-  const mw = Math.min(440, w - 20);
-  const maxAvailH = h - safeTop - safeBottom - 20;
-  const mh = Math.min(440, Math.max(350, maxAvailH));
-  const mx = (w - mw) / 2;
-  const my = safeTop + Math.max(8, (maxAvailH - mh) / 2);
-
-  drawFlatPanel(mx, my, mw, mh, "#FFFFFF", 14, 5);
-
-  drawFlatPanel(mx + 14, my + 14, 168, 24, "#FECDD3", 99, 0);
-  ctx.fillStyle = "#9F1239";
-  ctx.font = "800 9.5px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("REKAP PARTAI BUBAR", mx + 98, my + 30);
-
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#475569";
-  ctx.font = "800 9.5px system-ui, sans-serif";
-  drawFittedText(r.singkatan, mx + mw - 16, my + 30, 80);
-
-  const headY = my + 46;
-  drawFlatPanel(mx + 14, headY, mw - 28, 60, "#F8FAFC", 10, 0);
-  drawPartyEmblem(mx + 42, headY + 30, 38, r.color, r.logo);
-
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#0F172A";
-  ctx.font = "900 13.5px system-ui, sans-serif";
-  drawFittedText(r.partai, mx + 68, headY + 22, mw - 92);
-
-  ctx.fillStyle = "#334155";
-  ctx.font = "700 9.8px system-ui, sans-serif";
-  drawFittedText(`Ketum: ${r.ketumNama} • ${r.ideologi}`, mx + 68, headY + 37, mw - 92);
-
-  ctx.fillStyle = "#0F766E";
-  ctx.font = "800 9.2px system-ui, sans-serif";
-  drawFittedText(`Masa Berdiri: ${r.periodeText}`, mx + 68, headY + 51, mw - 92);
-
-  const gridTop = headY + 68;
-  const gGap = 6;
-  const gW = (mw - 28 - gGap) / 2;
-  const gH = 38;
-  const recapCards = [
-    { label: "PUNCAK SUARA", val: `${r.peakElek.toFixed(1)}% (Akhir ${r.finalElek.toFixed(1)}%)`, bg: "#E0F2FE" },
-    { label: "PUNCAK KURSI DPR", val: `${r.peakSeats} Kursi (Akhir ${r.finalSeats})`, bg: "#EDE9FE" },
-    { label: "PUNCAK KAS PARTAI", val: `Rp ${r.peakKas.toFixed(1)}M (Akhir ${r.finalKas.toFixed(1)}M)`, bg: "#D1FAE5" },
-    { label: "PUNCAK LOBI", val: `${r.peakLobi} Poin • ${r.billsCount} RUU Sah`, bg: "#FEF3C7" }
-  ];
-
-  recapCards.forEach((cItem, idx) => {
-    const col = idx % 2;
-    const row = Math.floor(idx / 2);
-    const cx = mx + 14 + col * (gW + gGap);
-    const cy = gridTop + row * (gH + gGap);
-    drawFlatPanel(cx, cy, gW, gH, cItem.bg, 8, 0);
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#475569";
-    ctx.font = "800 8.5px system-ui, sans-serif";
-    drawFittedText(cItem.label, cx + 8, cy + 14, gW - 16);
-    ctx.fillStyle = "#0F172A";
-    ctx.font = "800 10px system-ui, sans-serif";
-    drawFittedText(cItem.val, cx + 8, cy + 29, gW - 16);
-  });
-
-  const sumBoxY = gridTop + gH * 2 + gGap + 6;
-  const sumBoxH = 66;
-  drawFlatPanel(mx + 14, sumBoxY, mw - 28, sumBoxH, "#FEF2F2", 9, 0);
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#0F172A";
-  ctx.font = "800 9.5px system-ui, sans-serif";
-  drawFittedText(`Aktivitas: ${r.totalActions} Operasi Politik • ${r.totalRecruited} Kader Direkrut • ${r.kabStatus}`, mx + 20, sumBoxY + 17, mw - 40);
-
-  ctx.fillStyle = "#991B1B";
-  ctx.font = "800 9.5px system-ui, sans-serif";
-  drawFittedText(`Catatan Akhir: ${r.reason}`, mx + 20, sumBoxY + 34, mw - 40);
-
-  ctx.fillStyle = "#475569";
-  ctx.font = "700 9px system-ui, sans-serif";
-  drawFittedText(`Risiko Skandal Terakhir: ${r.finalRisk}% • Partai dinyatakan bubar resmi.`, mx + 20, sumBoxY + 51, mw - 40);
-
-  const botY = my + mh - 52;
-  const botGap = 8;
-  const botH = 38;
-  const newPartyW = Math.floor((mw - 28 - botGap) * 0.56);
-  const menuW = mw - 28 - botGap - newPartyW;
-
-  drawFlatPanel(mx + 14, botY, newPartyW, botH, "#34D399", 10, 3);
-  ctx.fillStyle = "#0F172A";
-  ctx.font = "900 10.5px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("DIRIKAN PARTAI BARU", mx + 14 + newPartyW / 2, botY + 23);
-  addButton(mx + 14, botY, newPartyW, botH, () => {
-    app.activeGame = null;
-    app.screen = "setup";
-  });
-
-  const mBtnX = mx + 14 + newPartyW + botGap;
-  drawFlatPanel(mBtnX, botY, menuW, botH, "#FBBF24", 10, 3);
-  ctx.fillStyle = "#0F172A";
-  ctx.font = "800 10.5px system-ui, sans-serif";
-  ctx.fillText("MENU UTAMA", mBtnX + menuW / 2, botY + 23);
-  addButton(mBtnX, botY, menuW, botH, () => {
-    app.activeGame = null;
-    app.screen = "menu";
-  });
-}
-
 function drawGameplayScreen() {
   const g = app.activeGame;
   if (!g) {
@@ -2197,53 +1947,14 @@ function drawGameplayScreen() {
     ketumRankText = `Ketua Umum ${g.singkatan} • Anggota DPR RI`;
   }
 
-  const trashSize = 32;
-  const trashX = left + contentW - trashSize - 10;
-  const trashY = bannerY + (bannerH - trashSize) / 2;
-  const ketumTextMaxW = Math.max(80, trashX - (left + 53) - 8);
-
   ctx.textAlign = "left";
   ctx.fillStyle = "#0F172A";
   ctx.font = "900 14.5px system-ui, sans-serif";
-  drawFittedText(ketumName, left + 53, bannerY + 25, ketumTextMaxW);
+  drawFittedText(ketumName, left + 53, bannerY + 25, contentW - 70);
 
   ctx.fillStyle = "#475569";
   ctx.font = "700 10px system-ui, sans-serif";
-  drawFittedText(ketumRankText, left + 53, bannerY + 42, ketumTextMaxW);
-
-  drawFlatPanel(trashX, trashY, trashSize, trashSize, "#FECDD3", 8, 2);
-  ctx.save();
-  ctx.strokeStyle = "#9F1239";
-  ctx.fillStyle = "#9F1239";
-  ctx.lineWidth = 2;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  const tcx = trashX + trashSize / 2;
-  const tcy = trashY + trashSize / 2;
-  ctx.beginPath();
-  ctx.moveTo(tcx - 7, tcy - 5);
-  ctx.lineTo(tcx + 7, tcy - 5);
-  ctx.moveTo(tcx - 3, tcy - 5);
-  ctx.lineTo(tcx - 2, tcy - 8);
-  ctx.lineTo(tcx + 2, tcy - 8);
-  ctx.lineTo(tcx + 3, tcy - 5);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.roundRect(tcx - 5.5, tcy - 4, 11, 12, 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(tcx - 2, tcy - 1);
-  ctx.lineTo(tcx - 2, tcy + 5);
-  ctx.moveTo(tcx + 2, tcy - 1);
-  ctx.lineTo(tcx + 2, tcy + 5);
-  ctx.stroke();
-  ctx.restore();
-
-  if (!g.dissolvedRecap && !g.showDissolveModal && !g.activeEvent && !g.electionResult && !g.showNewsModal && !g.actionLoader) {
-    addButton(trashX, trashY, trashSize, trashSize, () => {
-      g.showDissolveModal = true;
-    });
-  }
+  drawFittedText(ketumRankText, left + 53, bannerY + 42, contentW - 70);
 
   const topY = bannerY + bannerH + 6;
   const topBarH = 56;
@@ -2422,11 +2133,7 @@ function drawGameplayScreen() {
     addButton(left, nextY, contentW, 46, advanceQuarter);
   }
 
-  if (g.dissolvedRecap) {
-    drawDissolvedRecapOverlay(g);
-  } else if (g.showDissolveModal) {
-    drawDissolveConfirmOverlay(g);
-  } else if (g.actionLoader) {
+  if (g.actionLoader) {
     drawActionLoaderOverlay(g);
   } else if (g.activeEvent) {
     drawEventOverlay(g);
@@ -2661,7 +2368,6 @@ function drawTabMarkas(left, top, width, height, g, seats) {
           g.lobi = Math.max(0, g.lobi - reqLobiEff + effBonusLobi);
           g.kas = +(g.kas - fac.kasCost).toFixed(1);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           g.coalitionAllies.push(fac.abbr);
           const joinedShare = getAllSeatShares(g).find(s => !s.isPlayer && s.abbr === fac.abbr);
           g.berita = `Koalisi terbentuk dengan ${fac.name} (+${joinedShare ? joinedShare.seats : fac.seats} kursi blok)!`;
@@ -3000,8 +2706,6 @@ function drawTabKader(left, top, width, height, g) {
             return;
           }
           g.kas = +(g.kas - cand.cost).toFixed(1);
-          g.peakKas = +Math.max(typeof g.peakKas === "number" ? g.peakKas : g.kas, g.kas).toFixed(1);
-          g.totalRecruited = (g.totalRecruited || 0) + 1;
           g.roster.push({ ...cand, level: 1, xp: 0, loyalty: typeof cand.loyalty === "number" ? cand.loyalty : 70, task: "kampanye" });
           g.berita = `${cand.name} resmi bergabung memperkuat ${g.singkatan}!`;
           showToast(`${cand.name} direkrut!`);
@@ -3240,7 +2944,6 @@ function drawTabManuver(left, top, width, height, g) {
           g.elektabilitas = +(g.elektabilitas + 1.4).toFixed(1);
           g.opiniPublik = Math.min(100, g.opiniPublik + 7);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           setPartyNews(g, "Bakti sosial diapresiasi warga! Opini publik +7%.", "Kader partai turun langsung menyalurkan bantuan logistik dan layanan kesehatan gratis di kantong pemilih. Sentimen publik melonjak +7% dan elektabilitas terdongkrak +1.4%.", "blusukan");
         }
       })
@@ -3266,7 +2969,6 @@ function drawTabManuver(left, top, width, height, g) {
           g.kas = +(g.kas + 2.2).toFixed(1);
           g.risikoSkandal = Math.min(100, (g.risikoSkandal || 15) + 6);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           setPartyNews(g, "Gala dinner menambah Kas +Rp 2.2M, sorotan donatur +6%.", "Pertemuan tertutup bersama jaringan pengusaha sukses menghimpun dana segar +Rp 2.2M. Namun pengamat politik mulai menyoroti potensi konflik kepentingan (+6% risiko skandal).", "dana");
         }
       })
@@ -3288,7 +2990,6 @@ function drawTabManuver(left, top, width, height, g) {
           g.lobi += safariLobi;
           g.risikoSkandal = Math.min(100, (g.risikoSkandal || 15) + 5);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           setPartyNews(g, `Pertemuan elit mulus (+${safariLobi} Lobi), namun mulai disorot media.`, `Safari politik ke markas fraksi parlemen membuahkan kesepakatan strategis (+${safariLobi} Poin Lobi). Media nasional memberitakan intensitas manuver elit partai (+5% risiko sorotan).`, "koalisi");
         }
       })
@@ -3310,7 +3011,6 @@ function drawTabManuver(left, top, width, height, g) {
           g.risikoSkandal = Math.max(0, (g.risikoSkandal || 15) - 18);
           g.opiniPublik = Math.min(100, (g.opiniPublik || 60) + 6);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           setPartyNews(g, "Laporan keuangan dibuka ke publik! Risiko skandal turun drastis.", "Partai menggelar konferensi pers terbuka dan mempublikasikan hasil audit dana kampanye independen. Risiko skandal turun -18% dan kepercayaan publik naik +6%.", "audit");
         }
       })
@@ -3332,7 +3032,6 @@ function drawTabManuver(left, top, width, height, g) {
           g.elektabilitas = +(g.elektabilitas + 2.3).toFixed(1);
           g.risikoSkandal = Math.min(100, (g.risikoSkandal || 15) + 7);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           setPartyNews(g, "Kampanye viral mendongkrak suara +2.3%, memicu polemik.", "Narasi kampanye agresif di media sosial mendominasi percakapan publik nasional dan menaikkan suara +2.3%, meski memicu perdebatan tajam di kalangan pengamat (+7% risiko).", "viral");
         }
       })
@@ -3355,7 +3054,6 @@ function drawTabManuver(left, top, width, height, g) {
           g.opiniPublik = Math.min(100, (g.opiniPublik || 60) + 5);
           g.risikoSkandal = Math.max(0, (g.risikoSkandal || 15) - 4);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           setPartyNews(g, "Relawan akar rumput solid! Suara +1.1% & Opini +5%.", "Konsolidasi struktur relawan hingga tingkat desa memperkuat basis pemilih organik (+1.1% suara), memperbaiki citra (+5% opini), dan meredam isu liar (-4% risiko).", "blusukan");
         }
       })
@@ -3381,7 +3079,6 @@ function drawTabManuver(left, top, width, height, g) {
           g.kas = +(g.kas + 3.5).toFixed(1);
           g.risikoSkandal = Math.min(100, (g.risikoSkandal || 15) + 9);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           setPartyNews(g, "Pendanaan strategis cair +Rp 3.5M, sorotan publik naik +9%.", "Skema pendanaan strategis berbasis jaringan koalisi menghasilkan kas besar +Rp 3.5M, namun memicu sorotan tajam transparansi (+9% risiko skandal).", "dana");
         }
       })
@@ -3404,7 +3101,6 @@ function drawTabManuver(left, top, width, height, g) {
           g.opiniPublik = Math.min(100, (g.opiniPublik || 60) + 6);
           g.risikoSkandal = Math.max(0, (g.risikoSkandal || 15) - 6);
           g.aksiSisa -= 1;
-          g.totalActionsTaken = (g.totalActionsTaken || 0) + 1;
           setPartyNews(g, `Pemberitaan media nasional berimbang, Lobi +${mediaLobi} & Opini +6%.`, `Pendekatan strategis ke ruang redaksi dan forum diskusi publik memperluas akses komunikasi (+${mediaLobi} Lobi), menaikkan opini (+6%), dan menekan risiko isu (-6%).`, "koalisi");
         }
       })
@@ -4112,39 +3808,66 @@ function drawElectionOverlay(g) {
   const res = g.electionResult;
   const km = res.kingmakerSession;
   const hasPilpresStage = Boolean(km && !km.negotiated);
-  const desiredElH = hasPilpresStage ? 406 : 292;
-  const maxElH = h - safeTop - safeBottom - 20;
-  const modalH = Math.min(desiredElH, Math.max(255, maxElH));
+
+  // Cek apakah pemain sudah merekrut kader tambahan (selain Ketum/founder)
+  const recruitedCadres = Array.isArray(g.roster) ? g.roster.filter(c => c.id !== "founder") : [];
+  const hasRecruitedCadres = recruitedCadres.length > 0;
+
+  let desiredElH = 296;
+  if (hasPilpresStage) {
+    if (km.mode === "pick_capres" || km.mode === "pick_cawapres") {
+      desiredElH = 440;
+    } else if (hasRecruitedCadres) {
+      // Ada opsi kandidat + Join Koalisi + Oposisi
+      const cardCount = (km.canRunSolo ? 1 : 0) + (km.canRunSolo ? 2 : 3);
+      desiredElH = 228 + cardCount * 54;
+    } else {
+      // Belum merekrut kader: hanya muncul JOIN KOALISI & OPOSISI (kotak lebih ramping)
+      desiredElH = 246;
+    }
+  }
+
+  const maxElH = h - safeTop - safeBottom - 16;
+  const modalH = Math.min(desiredElH, Math.max(220, maxElH));
   const mw = Math.min(430, w - 20);
   const mx = (w - mw) / 2;
   const my = safeTop + Math.max(8, (maxElH - modalH) / 2);
 
   drawFlatPanel(mx, my, mw, modalH, "#FFFFFF", 14, 5);
 
-  drawFlatPanel(mx + mw / 2 - 96, my + 14, 192, 24, "#FBBF24", 99, 0);
+  const pillW = Math.min(204, mw - 36);
+  drawFlatPanel(mx + (mw - pillW) / 2, my + 12, pillW, 22, "#FBBF24", 99, 0);
   ctx.fillStyle = "#0F172A";
-  ctx.font = "800 10.5px system-ui, sans-serif";
+  ctx.font = "800 10px system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(`HASIL PEMILU • PERIODE #${g.termCount || 1}`, mx + mw / 2, my + 30);
+  drawFittedText(`HASIL PEMILU • PERIODE #${g.termCount || 1}`, mx + mw / 2, my + 27, pillW - 14);
 
-  ctx.font = "900 22px system-ui, sans-serif";
-  ctx.fillText(`${res.seats} KURSI DPR (${res.elek.toFixed(1)}%)`, mx + mw / 2, my + 64);
+  const isPassed = res.seats > 0;
+  ctx.fillStyle = "#0F172A";
+  ctx.font = "900 19.5px system-ui, sans-serif";
+  drawFittedText(`${res.seats} KURSI DPR (${res.elek.toFixed(1)}%)`, mx + mw / 2, my + 56, mw - 28);
 
-  ctx.fillStyle = g.color;
-  ctx.font = "800 11.5px system-ui, sans-serif";
-  ctx.fillText(res.status, mx + mw / 2, my + 83);
+  const statusBg = isPassed ? "#DCFCE7" : "#FEE2E2";
+  const statusFg = isPassed ? "#166534" : "#991B1B";
+  const statusBoxW = mw - 28;
+  const statusBoxY = my + 63;
+  drawFlatPanel(mx + 14, statusBoxY, statusBoxW, 22, statusBg, 7, 0);
+  ctx.fillStyle = statusFg;
+  ctx.font = "800 10px system-ui, sans-serif";
+  drawFittedText(res.status, mx + mw / 2, statusBoxY + 15, statusBoxW - 14);
 
   if (hasPilpresStage && km.mode === "pick_capres") {
     ctx.fillStyle = "#0F172A";
     ctx.font = "800 10.5px system-ui, sans-serif";
-    ctx.fillText("LANGKAH 1/2: PILIH KADER PARTAI SEBAGAI CAPRES", mx + mw / 2, my + 102);
+    drawFittedText("LANGKAH 1/2: PILIH KADER PARTAI SEBAGAI CAPRES", mx + mw / 2, my + 100, mw - 24);
 
     const rowGap = 6;
-    const rowH = 52;
-    const startCardY = my + 112;
+    const rowH = 50;
+    const startCardY = my + 110;
 
     g.roster.forEach((cadre, idx) => {
       const cy = startCardY + idx * (rowH + rowGap);
+      if (cy + rowH > my + modalH - 54) return;
       drawFlatPanel(mx + 12, cy, mw - 24, rowH, "#FEFCE8", 9, 0);
       drawCandidateAvatar(mx + 34, cy + rowH / 2, 32, cadre.skin, cadre.suit, cadre.gender || (["c2", "c5"].includes(cadre.id) ? "female" : "male"));
 
@@ -4156,7 +3879,7 @@ function drawElectionOverlay(g) {
 
       ctx.fillStyle = "#475569";
       ctx.font = "700 9.5px system-ui, sans-serif";
-      drawFittedText(`${cadre.role} • Daya ${cadre.power} • Est. ~${winEst}%`, mx + 56, cy + 36, mw - 148);
+      drawFittedText(`${cadre.role} • Daya ${cadre.power} • Est. ~${winEst}%`, mx + 56, cy + 35, mw - 148);
 
       const bW = 76;
       const bH = 28;
@@ -4187,7 +3910,7 @@ function drawElectionOverlay(g) {
     const capresCadre = g.roster[km.chosenCapresIdx] || g.roster[0];
     ctx.fillStyle = "#0F172A";
     ctx.font = "800 10.5px system-ui, sans-serif";
-    drawFittedText(`CAPRES: ${capresCadre.name.toUpperCase()} • PILIH CAWAPRES`, mx + mw / 2, my + 102, mw - 24);
+    drawFittedText(`CAPRES: ${capresCadre.name.toUpperCase()} • PILIH CAWAPRES`, mx + mw / 2, my + 100, mw - 24);
 
     const vpOptions = [];
     g.roster.forEach((c, idx) => {
@@ -4213,10 +3936,11 @@ function drawElectionOverlay(g) {
     const shownVps = vpOptions.slice(0, 4);
     const rowGap = 6;
     const rowH = 50;
-    const startCardY = my + 112;
+    const startCardY = my + 110;
 
     shownVps.forEach((vp, idx) => {
       const cy = startCardY + idx * (rowH + rowGap);
+      if (cy + rowH > my + modalH - 54) return;
       drawFlatPanel(mx + 12, cy, mw - 24, rowH, "#EFF6FF", 9, 0);
 
       ctx.textAlign = "left";
@@ -4226,7 +3950,7 @@ function drawElectionOverlay(g) {
 
       ctx.fillStyle = "#475569";
       ctx.font = "700 9.2px system-ui, sans-serif";
-      drawFittedText(vp.sub, mx + 18, cy + 35, mw - 122);
+      drawFittedText(vp.sub, mx + 18, cy + 34, mw - 122);
 
       const bW = 86;
       const bH = 28;
@@ -4256,125 +3980,319 @@ function drawElectionOverlay(g) {
     const soloBonusLobi = scaleLobiGain(g, 12);
     const soloBonusKas = +(2.5 * getGameDifficulty(g).kasMult).toFixed(1);
     ctx.fillStyle = "#0F172A";
-    ctx.font = "800 10.5px system-ui, sans-serif";
-    const infoHeader = km.canRunSolo
-      ? `BLOK ${km.coalitionSeats} KURSI (≥116): BISA USUNG CAPRES SENDIRI ATAU KOALISI`
-      : `KINGMAKER PILPRES • LOBI ANDA: ${g.lobi} • BLOK: ${km.coalitionSeats}/116 KURSI`;
-    drawFittedText(infoHeader, mx + mw / 2, my + 102, mw - 24);
+    ctx.font = "800 10px system-ui, sans-serif";
+    const infoHeader = hasRecruitedCadres
+      ? (km.canRunSolo
+          ? `BLOK ${km.coalitionSeats} KURSI (≥116): USUNG KADER ATAU PILIH HALUAN`
+          : `ARAH PASCA-PEMILU • LOBI: ${g.lobi} • KAS: Rp ${g.kas.toFixed(1)}M • KURSI: ${km.coalitionSeats}`)
+      : `PILIH JALUR PARLEMEN • KAS: Rp ${g.kas.toFixed(1)}M • KURSI: ${km.coalitionSeats}`;
+    drawFittedText(infoHeader, mx + mw / 2, my + 99, mw - 24);
 
-    const rowGap = 6;
-    const rowH = 54;
-    const startCardY = my + 112;
+    // Tampilkan opsi kandidat HANYA jika pemain sudah merekrut kader
+    if (hasRecruitedCadres) {
+      const capresAvatars = {
+        capres_a: { skin: "#E2E8F0", suit: "#1D4ED8", gender: "male" },
+        capres_b: { skin: "#FED7AA", suit: "#BE123C", gender: "female" },
+        capres_c: { skin: "#FDBA74", suit: "#B45309", gender: "male" }
+      };
 
-    if (km.canRunSolo) {
-      drawFlatPanel(mx + 12, startCardY, mw - 24, rowH, "#FEF08A", 9, 2);
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#0F172A";
-      ctx.font = "900 11px system-ui, sans-serif";
-      drawFittedText(`👑 USUNG KADER SENDIRI (BLOK ${km.coalitionSeats} KURSI)`, mx + 18, startCardY + 19, mw - 118);
+      const cardsAreaTop = my + 107;
+      const cGap = 5;
+      const cRowH = 48; // Kotak pembungkus lebih proporsional & tidak terlalu besar
+      let curCardY = cardsAreaTop;
 
-      ctx.fillStyle = "#334155";
-      ctx.font = "700 9.5px system-ui, sans-serif";
-      drawFittedText(`Pilih Capres & Cawapres • Menang = +Rp ${soloBonusKas}M & +${soloBonusLobi} Lobi`, mx + 18, startCardY + 36, mw - 118);
+      if (km.canRunSolo) {
+        const leadCadre = recruitedCadres[0] || g.roster[0];
+        drawFlatPanel(mx + 12, curCardY, mw - 24, cRowH, "#FEF08A", 9, 2);
+        drawCandidateAvatar(
+          mx + 33,
+          curCardY + cRowH / 2,
+          30,
+          leadCadre.skin || "#FDBA74",
+          leadCadre.suit || g.color,
+          leadCadre.gender || (["c2", "c5"].includes(leadCadre.id) ? "female" : "male")
+        );
 
-      const sBtnW = 84;
-      const sBtnH = 28;
-      const sbx = mx + mw - sBtnW - 18;
-      const sby = startCardY + (rowH - sBtnH) / 2;
-      drawFlatPanel(sbx, sby, sBtnW, sBtnH, "#34D399", 7, 2);
-      ctx.fillStyle = "#0F172A";
-      ctx.font = "800 9px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("PILIH CAPRES", sbx + sBtnW / 2, sby + 17);
+        const txtX = mx + 54;
+        const txtW = mw - 148;
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#0F172A";
+        ctx.font = "900 10.5px system-ui, sans-serif";
+        drawFittedText(`👑 USUNG KADER (${km.coalitionSeats} KURSI)`, txtX, curCardY + 19, txtW);
 
-      addButton(sbx, sby, sBtnW, sBtnH, () => {
-        km.mode = "pick_capres";
+        ctx.fillStyle = "#334155";
+        ctx.font = "700 8.8px system-ui, sans-serif";
+        drawFittedText(`Capres Kader • Menang +Rp ${soloBonusKas}M & +${soloBonusLobi} Lobi`, txtX, curCardY + 33, txtW);
+
+        const sBtnW = 78;
+        const sBtnH = 26;
+        const sbx = mx + mw - sBtnW - 18;
+        const sby = curCardY + (cRowH - sBtnH) / 2;
+        drawFlatPanel(sbx, sby, sBtnW, sBtnH, "#34D399", 7, 2);
+        ctx.fillStyle = "#0F172A";
+        ctx.font = "800 8.8px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("PILIH CAPRES", sbx + sBtnW / 2, sby + 16);
+
+        addButton(sbx, sby, sBtnW, sBtnH, () => {
+          km.mode = "pick_capres";
+        });
+        curCardY += cRowH + cGap;
+      }
+
+      const shownCapres = km.canRunSolo ? PRES_CANDIDATES.slice(0, 2) : PRES_CANDIDATES;
+      shownCapres.forEach((cand) => {
+        const cy = curCardY;
+        const reqLobiEff = getEffectiveCapresRequirement(g, cand);
+        const effKasBonus = +(cand.kasBonus * getGameDifficulty(g).kasMult).toFixed(1);
+        const effLobiBonus = scaleLobiGain(g, cand.lobiBonus);
+        const canBack = g.lobi >= reqLobiEff;
+        const av = capresAvatars[cand.id] || { skin: "#FDBA74", suit: "#1E293B", gender: "male" };
+
+        drawFlatPanel(mx + 12, cy, mw - 24, cRowH, canBack ? "#F8FAFC" : "#F1F5F9", 9, 0);
+        drawCandidateAvatar(mx + 33, cy + cRowH / 2, 30, av.skin, av.suit, av.gender);
+
+        const txtX = mx + 54;
+        const txtW = mw - 148;
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#0F172A";
+        ctx.font = "800 10.5px system-ui, sans-serif";
+        drawFittedText(`${cand.name} • Syarat ${reqLobiEff} Lobi`, txtX, cy + 19, txtW);
+
+        // Jarak teks hijau rapat di bawah nama kandidat (cy + 19 -> cy + 33)
+        ctx.fillStyle = "#0F766E";
+        ctx.font = "700 8.8px system-ui, sans-serif";
+        drawFittedText(`Menang: +Rp ${effKasBonus.toFixed(1)}M & +${effLobiBonus} Lobi • ${cand.tag}`, txtX, cy + 33, txtW);
+
+        const bW = 76;
+        const bH = 26;
+        const bx = mx + mw - bW - 18;
+        const by = cy + (cRowH - bH) / 2;
+
+        drawFlatPanel(bx, by, bW, bH, canBack ? "#34D399" : "#E2E8F0", 7, canBack ? 2 : 0);
+        ctx.fillStyle = canBack ? "#0F172A" : "#64748B";
+        ctx.font = "800 8.8px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(canBack ? "DUKUNG" : `${reqLobiEff} LOBI`, bx + bW / 2, by + 16);
+
+        addButton(bx, by, bW, bH, () => {
+          if (!canBack) {
+            return showToast(`Butuh minimal ${reqLobiEff} poin Lobi untuk mendukung ${cand.name}!`);
+          }
+          const totalSupport = cand.baseElek + (g.elektabilitas * 0.9) + (g.lobi * 0.35);
+          const won = totalSupport >= 48;
+          const lastHist = Array.isArray(g.termHistory) && g.termHistory.length > 0 ? g.termHistory[g.termHistory.length - 1] : null;
+          if (won) {
+            g.kas = +(g.kas + effKasBonus).toFixed(1);
+            g.lobi += effLobiBonus;
+            g.presidentCadreId = null;
+            g.presidentName = cand.name;
+            g.vpName = g.ketumNama || "Ketua Umum";
+            g.presidencyTitle = `Kingmaker Kabinet (${cand.name})`;
+            g.cabinetPortfolio = {
+              title: `Menteri Utama (${cand.name})`,
+              kasPerQ: +(0.35 * getGameDifficulty(g).kasMult).toFixed(2),
+              lobiPerQ: 2,
+              opiniPerQ: 1,
+              elekPerQ: 0.15
+            };
+            if (lastHist) lastHist.cabinet = `Menteri Utama (${cand.name})`;
+            km.outcomeText = `MENANG! ${cand.name} terpilih. ${g.partai} dapat kursi kabinet, +Rp ${effKasBonus.toFixed(1)}M & +${effLobiBonus} Lobi!`;
+            g.berita = `Koalisi ${g.singkatan} sukses mengantar ${cand.name} ke kursi Presiden!`;
+            playSuccessSound();
+          } else {
+            g.presidencyTitle = "Oposisi Parlemen";
+            g.cabinetPortfolio = null;
+            if (lastHist) lastHist.cabinet = "Oposisi Parlemen";
+            km.outcomeText = `Kandidat ${cand.name} kalah tipis. ${g.partai} tetap kuat di Senayan sebagai oposisi!`;
+            g.berita = `Pilpres usai: ${g.singkatan} mengambil posisi oposisi strategis di DPR.`;
+            playQuarterSound();
+          }
+          km.negotiated = true;
+        });
+        curCardY += cRowH + cGap;
       });
+
+      const divY = curCardY + 2;
+      ctx.strokeStyle = "#CBD5E1";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(mx + 14, divY);
+      ctx.lineTo(mx + mw - 14, divY);
+      ctx.stroke();
     }
 
-    const capresStartY = km.canRunSolo ? startCardY + rowH + rowGap : startCardY;
-    const shownCapres = km.canRunSolo ? PRES_CANDIDATES.slice(0, 2) : PRES_CANDIDATES;
-    const cRowH = km.canRunSolo ? 52 : 56;
+    // 2 Opsi Jalur Parlemen di bawah: JOIN KOALISI & OPOSISI
+    const optRowH = 44;
+    const optGap = 6;
+    const joinY = my + modalH - (optRowH * 2 + optGap + 14);
+    const oppY = joinY + optRowH + optGap;
 
-    shownCapres.forEach((cand, idx) => {
-      const cy = capresStartY + idx * (cRowH + rowGap);
-      const reqLobiEff = getEffectiveCapresRequirement(g, cand);
-      const effKasBonus = +(cand.kasBonus * getGameDifficulty(g).kasMult).toFixed(1);
-      const effLobiBonus = scaleLobiGain(g, cand.lobiBonus);
-      const canBack = g.lobi >= reqLobiEff;
+    // 1. JOIN KOALISI
+    const joinKasGain = +(1.2 * getGameDifficulty(g).kasMult).toFixed(1);
+    const joinLobiGain = scaleLobiGain(g, 8);
+    drawFlatPanel(mx + 12, joinY, mw - 24, optRowH, "#DBEAFE", 9, 2);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#0F172A";
+    ctx.font = "800 10.5px system-ui, sans-serif";
+    drawFittedText("🤝 JOIN KOALISI PEMERINTAH (JALUR KOALISI)", mx + 18, joinY + 17, mw - 118);
 
-      drawFlatPanel(mx + 12, cy, mw - 24, cRowH, canBack ? "#F8FAFC" : "#F1F5F9", 9, 0);
+    ctx.fillStyle = "#1E40AF";
+    ctx.font = "700 8.8px system-ui, sans-serif";
+    drawFittedText(`Masuk parlemen & pos Wamen • +Rp ${joinKasGain}M & +${joinLobiGain} Lobi/Q`, mx + 18, joinY + 32, mw - 118);
 
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#0F172A";
-      ctx.font = "800 11px system-ui, sans-serif";
-      drawFittedText(`${cand.name} • Syarat ${reqLobiEff} Lobi`, mx + 18, cy + 19, mw - 116);
+    const jBtnW = 82;
+    const jBtnH = 26;
+    const jbx = mx + mw - jBtnW - 18;
+    const jby = joinY + (optRowH - jBtnH) / 2;
+    drawFlatPanel(jbx, jby, jBtnW, jBtnH, "#38BDF8", 7, 2);
+    ctx.fillStyle = "#0F172A";
+    ctx.font = "800 8.8px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("JOIN KOALISI", jbx + jBtnW / 2, jby + 16);
 
-      ctx.fillStyle = "#0F766E";
-      ctx.font = "700 9.2px system-ui, sans-serif";
-      drawFittedText(`Menang: +Rp ${effKasBonus.toFixed(1)}M & +${effLobiBonus} Lobi • ${cand.tag}`, mx + 18, cy + 36, mw - 116);
+    addButton(jbx, jby, jBtnW, jBtnH, () => {
+      const lastHist = Array.isArray(g.termHistory) && g.termHistory.length > 0 ? g.termHistory[g.termHistory.length - 1] : null;
+      const defaultAlly = COALITION_FACTIONS[0];
+      if (!Array.isArray(g.coalitionAllies)) g.coalitionAllies = [];
+      if (!g.coalitionAllies.includes(defaultAlly.abbr)) {
+        g.coalitionAllies.push(defaultAlly.abbr);
+      }
+      g.kas = +(g.kas + joinKasGain).toFixed(1);
+      g.lobi += joinLobiGain;
+      g.presidentCadreId = null;
+      g.presidentName = null;
+      g.vpName = null;
+      g.presidencyTitle = `Mitra Koalisi (${defaultAlly.abbr})`;
+      g.cabinetPortfolio = {
+        title: `Wakil Menteri Koalisi (${defaultAlly.abbr})`,
+        kasPerQ: +(0.30 * getGameDifficulty(g).kasMult).toFixed(2),
+        lobiPerQ: 2,
+        opiniPerQ: 0,
+        elekPerQ: 0.15
+      };
+      if (lastHist) lastHist.cabinet = `Mitra Koalisi (${defaultAlly.abbr})`;
+      km.outcomeText = `RESMI KOALISI! ${g.partai} masuk blok parlemen bersama ${defaultAlly.name} (+${defaultAlly.seats} kursi blok), meraih pos Wakil Menteri, +Rp ${joinKasGain}M & +${joinLobiGain} Lobi!`;
+      setPartyNews(
+        g,
+        `${g.singkatan} resmi bergabung ke Koalisi Parlemen bersama ${defaultAlly.abbr}!`,
+        `Melalui jalur koalisi pasca-Pemilu, ${g.partai} mengamankan posisi fraksi parlemen dan kursi Wakil Menteri.`,
+        "koalisi"
+      );
+      playSuccessSound();
+      km.negotiated = true;
+    });
 
-      const bW = 78;
-      const bH = 28;
-      const bx = mx + mw - bW - 18;
-      const by = cy + (cRowH - bH) / 2;
+    // 2. OPOSISI MANDIRI
+    const oppModalCost = 2.5;
+    const hasOppModal = g.kas >= oppModalCost;
+    const oppLobiGain = scaleLobiGain(g, 6);
+    drawFlatPanel(mx + 12, oppY, mw - 24, optRowH, hasOppModal ? "#FEF3C7" : "#F1F5F9", 9, hasOppModal ? 2 : 0);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#0F172A";
+    ctx.font = "800 10.5px system-ui, sans-serif";
+    drawFittedText(`🛡️ JALUR OPOSISI (MODAL RP ${oppModalCost.toFixed(1)}M)`, mx + 18, oppY + 17, mw - 118);
 
-      drawFlatPanel(bx, by, bW, bH, canBack ? "#34D399" : "#E2E8F0", 7, canBack ? 2 : 0);
-      ctx.fillStyle = canBack ? "#0F172A" : "#64748B";
-      ctx.font = "800 9px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(canBack ? "DUKUNG" : `${reqLobiEff} LOBI`, bx + bW / 2, by + 17);
+    ctx.fillStyle = hasOppModal ? "#92400E" : "#B91C1C";
+    ctx.font = "700 8.8px system-ui, sans-serif";
+    drawFittedText(
+      hasOppModal
+        ? `Oposisi independen • +2.0% Suara, +10 Opini & -8% Risiko`
+        : `Modal kas kurang! Butuh minimal Rp ${oppModalCost.toFixed(1)}M`,
+      mx + 18,
+      oppY + 32,
+      mw - 118
+    );
 
-      addButton(bx, by, bW, bH, () => {
-        if (!canBack) {
-          return showToast(`Butuh minimal ${reqLobiEff} poin Lobi untuk mendukung ${cand.name}!`);
-        }
-        const totalSupport = cand.baseElek + (g.elektabilitas * 0.9) + (g.lobi * 0.35);
-        const won = totalSupport >= 48;
-        const lastHist = Array.isArray(g.termHistory) && g.termHistory.length > 0 ? g.termHistory[g.termHistory.length - 1] : null;
-        if (won) {
-          g.kas = +(g.kas + effKasBonus).toFixed(1);
-          g.lobi += effLobiBonus;
-          g.presidentCadreId = null;
-          g.presidentName = cand.name;
-          g.vpName = g.ketumNama || "Ketua Umum";
-          g.presidencyTitle = `Kingmaker Kabinet (${cand.name})`;
-          g.cabinetPortfolio = {
-            title: `Menteri Utama (${cand.name})`,
-            kasPerQ: +(0.35 * getGameDifficulty(g).kasMult).toFixed(2),
-            lobiPerQ: 2,
-            opiniPerQ: 1,
-            elekPerQ: 0.15
-          };
-          if (lastHist) lastHist.cabinet = `Menteri Utama (${cand.name})`;
-          km.outcomeText = `MENANG! ${cand.name} terpilih. ${g.partai} dapat kursi kabinet, +Rp ${effKasBonus.toFixed(1)}M & +${effLobiBonus} Lobi!`;
-          g.berita = `Koalisi ${g.singkatan} sukses mengantar ${cand.name} ke kursi Presiden!`;
-          playSuccessSound();
-        } else {
-          g.presidencyTitle = "Oposisi Parlemen";
-          g.cabinetPortfolio = null;
-          if (lastHist) lastHist.cabinet = "Oposisi Parlemen";
-          km.outcomeText = `Kandidat ${cand.name} kalah tipis. ${g.partai} tetap kuat di Senayan sebagai oposisi!`;
-          g.berita = `Pilpres usai: ${g.singkatan} mengambil posisi oposisi strategis di DPR.`;
-          playQuarterSound();
-        }
-        km.negotiated = true;
-      });
+    const oBtnW = 82;
+    const oBtnH = 26;
+    const obx = mx + mw - oBtnW - 18;
+    const oby = oppY + (optRowH - oBtnH) / 2;
+    drawFlatPanel(obx, oby, oBtnW, oBtnH, hasOppModal ? "#FBBF24" : "#E2E8F0", 7, hasOppModal ? 2 : 0);
+    ctx.fillStyle = hasOppModal ? "#0F172A" : "#64748B";
+    ctx.font = "800 8.8px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(hasOppModal ? "OPOSISI" : `RP ${oppModalCost.toFixed(1)}M`, obx + oBtnW / 2, oby + 16);
+
+    addButton(obx, oby, oBtnW, oBtnH, () => {
+      if (!hasOppModal) {
+        return showToast(`Jalur Oposisi butuh modal kas minimal Rp ${oppModalCost.toFixed(1)}M!`);
+      }
+      const lastHist = Array.isArray(g.termHistory) && g.termHistory.length > 0 ? g.termHistory[g.termHistory.length - 1] : null;
+      g.kas = +(g.kas - oppModalCost).toFixed(1);
+      g.elektabilitas = +Math.min(48.0, g.elektabilitas + 2.0).toFixed(1);
+      g.opiniPublik = Math.min(100, (g.opiniPublik || 60) + 10);
+      g.risikoSkandal = Math.max(0, (g.risikoSkandal || 15) - 8);
+      g.lobi += oppLobiGain;
+      g.presidentCadreId = null;
+      g.presidentName = null;
+      g.vpName = null;
+      g.presidencyTitle = "Oposisi Kritis Parlemen";
+      g.cabinetPortfolio = {
+        title: "Fraksi Oposisi Kritis DPR",
+        kasPerQ: 0.10,
+        lobiPerQ: 1,
+        opiniPerQ: 3,
+        elekPerQ: 0.25
+      };
+      if (lastHist) lastHist.cabinet = "Oposisi Kritis Parlemen";
+      km.outcomeText = `JALUR OPOSISI DIPILIH! Dengan modal Rp ${oppModalCost.toFixed(1)}M, ${g.partai} berdiri sebagai Oposisi Kritis di Senayan (+2.0% Suara & +10 Opini Publik).`;
+      setPartyNews(
+        g,
+        `${g.singkatan} deklarasikan diri sebagai Oposisi Kritis di Parlemen!`,
+        `Berbekal modal operasional Rp ${oppModalCost.toFixed(1)}M, ${g.partai} menolak masuk kabinet dan mengawal kebijakan pemerintah dari DPR (+2.0% suara & +10 opini publik).`,
+        "survei"
+      );
+      playQuarterSound();
+      km.negotiated = true;
     });
   } else {
     const descText = km && km.negotiated ? km.outcomeText : res.desc;
+    const btnY = my + modalH - 54;
+    const descBoxTop = statusBoxY + 32;
+    const descBoxH = Math.max(54, btnY - descBoxTop - 10);
+
+    drawFlatPanel(mx + 14, descBoxTop, mw - 28, descBoxH, "#F8FAFC", 10, 0);
     ctx.fillStyle = "#334155";
     ctx.font = "600 11.5px system-ui, sans-serif";
-    drawWrappedText(descText, mx + 18, my + 108, mw - 36, 16, 3);
-  }
+    ctx.textAlign = "center";
+    const lines = [];
+    const words = String(descText || "").split(/\s+/).filter(Boolean);
+    const maxLineW = mw - 48;
+    let cur = "";
+    words.forEach(wd => {
+      const test = cur ? `${cur} ${wd}` : wd;
+      if (ctx.measureText(test).width > maxLineW && cur) {
+        lines.push(cur);
+        cur = wd;
+      } else {
+        cur = test;
+      }
+    });
+    if (cur) lines.push(cur);
 
-  if (!hasPilpresStage) {
-    drawFlatPanel(mx + 18, my + modalH - 54, mw - 36, 40, "#34D399", 10, 3);
+    const lineH = 16;
+    const maxVisLines = Math.max(1, Math.floor((descBoxH - 12) / lineH));
+    const shownLines = lines.slice(0, maxVisLines);
+    if (lines.length > maxVisLines) {
+      let last = shownLines[shownLines.length - 1];
+      while (last.length > 0 && ctx.measureText(last + "…").width > maxLineW) {
+        last = last.slice(0, -1);
+      }
+      shownLines[shownLines.length - 1] = last + "…";
+    }
+    const textBlockH = shownLines.length * lineH;
+    const startTextY = descBoxTop + (descBoxH - textBlockH) / 2 + 12;
+    shownLines.forEach((ln, i) => {
+      ctx.fillText(ln, mx + mw / 2, startTextY + i * lineH);
+    });
+
+    drawFlatPanel(mx + 18, btnY, mw - 36, 40, "#34D399", 10, 3);
     ctx.fillStyle = "#0F172A";
     ctx.font = "800 12.5px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("LANJUT PERIODE BERIKUTNYA", mx + mw / 2, my + modalH - 29);
-    addButton(mx + 18, my + modalH - 54, mw - 36, 40, () => {
+    ctx.fillText("LANJUT PERIODE BERIKUTNYA", mx + mw / 2, btnY + 25);
+    addButton(mx + 18, btnY, mw - 36, 40, () => {
       g.termCount = (g.termCount || 1) + 1;
       g.electionResult = null;
       g.kuartal = 1;
@@ -4383,320 +4301,292 @@ function drawElectionOverlay(g) {
   }
 }
 
-// ==================== LAYAR 2: SAVE / LOAD ====================
+// ==================== LAYAR SAVE / LOAD ====================
 
 function drawSaveLoadScreen() {
   drawFlatBackground();
 
   const pad = Math.min(18, w * 0.045);
-  const panelW = Math.min(430, w - pad * 2);
+  const panelW = Math.min(460, w - pad * 2);
   const left = (w - panelW) / 2;
-  const top = Math.max(24, h * 0.08);
+  const top = Math.max(24, h * 0.07);
 
-  drawFlatPanel(left, top, panelW, 52, "#FFFFFF", 12, 3);
+  drawFlatPanel(left, top, panelW, 56, "#FFFFFF", 12, 4);
   ctx.fillStyle = "#0F172A";
   ctx.font = "800 17px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(app.saveMode === "save" ? "SIMPAN DATA PARTAI" : "MUAT DATA PARTAI", w / 2, top + 32);
+  ctx.textAlign = "left";
+  ctx.fillText("SAVE / LOAD PERMAINAN", left + 16, top + 34);
 
-  const slotH = 92;
+  const tabTop = top + 68;
+  const tabW = (panelW - 10) / 2;
+  const isLoad = app.saveMode === "load";
+
+  drawFlatPanel(left, tabTop, tabW, 40, isLoad ? "#34D399" : "#FFFFFF", 10, 3);
+  ctx.fillStyle = "#0F172A";
+  ctx.font = "800 13px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("MUAT DATA (LOAD)", left + tabW / 2, tabTop + 25);
+  addButton(left, tabTop, tabW, 40, () => {
+    app.saveMode = "load";
+  });
+
+  drawFlatPanel(left + tabW + 10, tabTop, tabW, 40, !isLoad ? "#FBBF24" : "#FFFFFF", 10, 3);
+  ctx.fillStyle = "#0F172A";
+  ctx.fillText("SIMPAN DATA (SAVE)", left + tabW + 10 + tabW / 2, tabTop + 25);
+  addButton(left + tabW + 10, tabTop, tabW, 40, () => {
+    app.saveMode = "save";
+  });
+
+  const slotStart = tabTop + 54;
+  const slotH = 74;
   const gap = 12;
-  const listTop = top + 68;
 
   app.slots.forEach((slot, idx) => {
-    const sy = listTop + idx * (slotH + gap);
-    drawFlatPanel(left, sy, panelW, slotH, "#FFFFFF", 12, 3);
+    const sy = slotStart + idx * (slotH + gap);
+    drawFlatPanel(left, sy, panelW, slotH, slot.empty ? "#F8FAFC" : "#FFFFFF", 12, 3);
 
     if (slot.empty) {
-      ctx.fillStyle = "#64748B";
-      ctx.font = "800 13px system-ui, sans-serif";
+      drawFlatPanel(left + 12, sy + 14, 44, 44, "#E2E8F0", 10, 0);
+      ctx.fillStyle = "#0F172A";
+      ctx.font = "900 16px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(`SLOT ${slot.id} — KOSONG`, w / 2, sy + 42);
-
-      if (app.saveMode === "save" && app.activeGame) {
-        ctx.fillStyle = "#047857";
-        ctx.font = "700 11px system-ui, sans-serif";
-        ctx.fillText("Ketuk untuk menyimpan progres partai saat ini", w / 2, sy + 64);
-      }
-
-      addButton(left, sy, panelW, slotH, () => {
-        if (app.saveMode === "save" && app.activeGame) {
-          saveToSlot(idx);
-        } else {
-          showToast("Slot ini masih kosong!");
-        }
-      });
+      ctx.fillText(`#${slot.id}`, left + 34, sy + 42);
     } else {
-      drawPartyEmblem(left + 38, sy + slotH / 2, 46, slot.color || "#2563EB", slot.logo || "bintang");
+      drawPartyEmblem(left + 34, sy + 36, 44, slot.color || "#E11D48", slot.logo || "bintang");
+    }
 
-      ctx.textAlign = "left";
+    ctx.textAlign = "left";
+    if (slot.empty) {
+      ctx.fillStyle = "#64748B";
+      ctx.font = "800 14px system-ui, sans-serif";
+      ctx.fillText("Slot Kosong", left + 68, sy + 33);
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.fillText("Belum ada data partai tersimpan", left + 68, sy + 50);
+    } else {
       ctx.fillStyle = "#0F172A";
-      ctx.font = "800 13.5px system-ui, sans-serif";
-      drawFittedText(`Slot ${slot.id}: ${slot.partai} (${slot.singkatan})`, left + 72, sy + 28, panelW - 168);
-
-      const qInYr = ((slot.kuartal - 1) % 4) + 1;
-      const yrOff = Math.floor((slot.kuartal - 1) / 4);
-      const yrBase = 2026 + ((slot.termCount || 1) - 1) * 3;
-      ctx.fillStyle = "#475569";
+      ctx.font = "800 14px system-ui, sans-serif";
+      drawFittedText(`${slot.partai} (${slot.singkatan || "PNB"})`, left + 66, sy + 31, panelW - 186);
+      ctx.fillStyle = "#334155";
       ctx.font = "700 11px system-ui, sans-serif";
-      drawFittedText(`Q${qInYr} ${yrBase + yrOff} • Kas Rp ${slot.kas.toFixed(1)}M • Suara ${slot.elektabilitas.toFixed(1)}%`, left + 72, sy + 48, panelW - 168);
+      drawFittedText(`Q${slot.kuartal} • Kas Rp ${slot.kas.toFixed(1)}M • ${slot.elektabilitas.toFixed(1)}%`, left + 66, sy + 49, panelW - 186);
+    }
 
-      ctx.fillStyle = "#0F766E";
-      ctx.font = "700 10.5px system-ui, sans-serif";
-      drawFittedText(`Ketum: ${slot.ketumNama || "Ketua Umum"} • ${slot.ideologi}`, left + 72, sy + 66, panelW - 168);
+    const delW = !slot.empty ? 32 : 0;
+    const actW = !slot.empty ? 68 : 84;
+    const actH = 36;
+    const delX = left + panelW - delW - 10;
+    const ax = !slot.empty ? delX - actW - 6 : left + panelW - actW - 12;
+    const ay = sy + (slotH - actH) / 2;
 
-      const actW = 74;
-      const actH = 34;
-      const ax = left + panelW - actW - 12;
-      const ay = sy + (slotH - actH) / 2;
-      const actFill = app.saveMode === "save" ? "#FBBF24" : "#34D399";
-      drawFlatPanel(ax, ay, actW, actH, actFill, 8, 2);
-      ctx.fillStyle = "#0F172A";
-      ctx.font = "800 11px system-ui, sans-serif";
+    if (!slot.empty) {
+      drawFlatPanel(delX, ay, delW, actH, "#FECDD3", 8, 2);
+      ctx.fillStyle = "#9F1239";
+      ctx.font = "900 12px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(app.saveMode === "save" ? "TIMPA" : "MUAT", ax + actW / 2, ay + 21);
-
-      addButton(left, sy, panelW, slotH, () => {
-        if (app.saveMode === "save") {
-          saveToSlot(idx);
-        } else {
-          loadFromSlot(idx);
+      ctx.fillText("✕", delX + delW / 2, ay + 23);
+      addButton(delX, ay, delW, actH, () => {
+        if (app.confirmDeleteSlotId !== slot.id) {
+          app.confirmDeleteSlotId = slot.id;
+          return showToast(`Ketuk ✕ lagi untuk hapus Slot #${slot.id}`);
         }
+        app.confirmDeleteSlotId = null;
+        app.slots[idx] = { id: slot.id, empty: true };
+        saveStorage();
+        showToast(`Slot #${slot.id} dihapus.`);
       });
+    }
+
+    if (app.saveMode === "load") {
+      const canLoad = !slot.empty;
+      drawFlatPanel(ax, ay, actW, actH, canLoad ? "#34D399" : "#E2E8F0", 8, canLoad ? 2 : 0);
+      ctx.fillStyle = canLoad ? "#0F172A" : "#94A3B8";
+      ctx.font = "800 11.5px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("MUAT", ax + actW / 2, ay + 23);
+
+      if (canLoad) {
+        addButton(ax, ay, actW, actH, () => {
+          app.activeGame = JSON.parse(JSON.stringify(slot.data));
+          app.gameTab = "markas";
+          showToast(`Slot #${slot.id} berhasil dimuat!`);
+          app.screen = "gameplay";
+        });
+      }
+    } else {
+      const canSave = Boolean(app.activeGame);
+      drawFlatPanel(ax, ay, actW, actH, canSave ? "#FBBF24" : "#E2E8F0", 8, canSave ? 2 : 0);
+      ctx.fillStyle = canSave ? "#0F172A" : "#94A3B8";
+      ctx.font = "800 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("SIMPAN", ax + actW / 2, ay + 23);
+
+      if (canSave) {
+        addButton(ax, ay, actW, actH, () => {
+          if (!slot.empty && app.confirmOverwriteSlotId !== slot.id) {
+            app.confirmOverwriteSlotId = slot.id;
+            return showToast(`Ketuk SIMPAN lagi untuk menimpa Slot #${slot.id}`);
+          }
+          app.confirmOverwriteSlotId = null;
+          app.slots[idx] = {
+            id: slot.id,
+            empty: false,
+            partai: app.activeGame.partai,
+            singkatan: app.activeGame.singkatan,
+            color: app.activeGame.color,
+            logo: app.activeGame.logo,
+            kuartal: app.activeGame.kuartal,
+            kas: app.activeGame.kas,
+            elektabilitas: app.activeGame.elektabilitas,
+            data: JSON.parse(JSON.stringify(app.activeGame))
+          };
+          saveStorage();
+          showToast(`Tersimpan ke Slot #${slot.id}!`);
+        });
+      } else {
+        addButton(ax, ay, actW, actH, () => {
+          showToast("Buat partai dulu lewat PLAY sebelum menyimpan!");
+        });
+      }
     }
   });
 
-  const backY = listTop + (slotH + gap) * 3 + 6;
-  drawFlatButton(left, backY, panelW, 52, "KEMBALI", null, "#FFFFFF", "back", () => {
+  const backY = slotStart + (slotH + gap) * 3 + 6;
+  const backLabel = app.activeGame ? "KEMBALI KE PERMAINAN" : "KEMBALI KE MENU UTAMA";
+  drawFlatButton(left, backY, panelW, 50, backLabel, null, "#FFFFFF", "back", () => {
     app.screen = app.activeGame ? "gameplay" : "menu";
   });
 }
 
-function saveToSlot(idx) {
-  if (!app.activeGame) return;
-  const g = app.activeGame;
-  app.slots[idx] = {
-    id: idx + 1,
-    empty: false,
-    partai: g.partai,
-    singkatan: g.singkatan,
-    ketumNama: g.ketumNama || "Ketua Umum",
-    ketumGender: g.ketumGender || "male",
-    kesulitan: "Kingmaker Hard",
-    color: g.color,
-    logo: g.logo,
-    ideologi: g.ideologi,
-    tahun: g.tahun,
-    kuartal: g.kuartal,
-    aksiSisa: g.aksiSisa,
-    kas: g.kas,
-    elektabilitas: g.elektabilitas,
-    lobi: g.lobi,
-    opiniPublik: g.opiniPublik ?? 60,
-    risikoSkandal: g.risikoSkandal ?? 15,
-    roster: JSON.parse(JSON.stringify(g.roster)),
-    dapilFocus: g.dapilFocus || "jabar",
-    presidencyTitle: g.presidencyTitle || null,
-    presidentCadreId: g.presidentCadreId || null,
-    presidentName: g.presidentName || null,
-    vpName: g.vpName || null,
-    cabinetPortfolio: g.cabinetPortfolio ? JSON.parse(JSON.stringify(g.cabinetPortfolio)) : null,
-    cabinetFocusId: g.cabinetFocusId || "pro_rakyat",
-    enactedDecrees: Array.isArray(g.enactedDecrees) ? [...g.enactedDecrees] : [],
-    termCount: g.termCount || 1,
-    peakSeats: g.peakSeats || 0,
-    peakElek: g.peakElek || g.elektabilitas,
-    peakKas: typeof g.peakKas === "number" ? g.peakKas : g.kas,
-    peakLobi: typeof g.peakLobi === "number" ? g.peakLobi : g.lobi,
-    totalActionsTaken: g.totalActionsTaken || 0,
-    totalRecruited: g.totalRecruited || 0,
-    termHistory: Array.isArray(g.termHistory) ? JSON.parse(JSON.stringify(g.termHistory)) : [],
-    coalitionAllies: Array.isArray(g.coalitionAllies) ? [...g.coalitionAllies] : [],
-    enactedBills: Array.isArray(g.enactedBills) ? [...g.enactedBills] : [],
-    parlemenMode: g.parlemenMode || "peta",
-    berita: g.berita,
-    beritaDetail: g.beritaDetail || g.berita,
-    beritaVisual: g.beritaVisual || "warta",
-    newsHistory: Array.isArray(g.newsHistory) ? JSON.parse(JSON.stringify(g.newsHistory)) : []
-  };
-  saveStorage();
-  showToast(`Tersimpan di Slot ${idx + 1}!`);
-}
-
-function loadFromSlot(idx) {
-  const s = app.slots[idx];
-  if (!s || s.empty) return;
-  const loadedKetum = s.ketumNama || (s.roster && s.roster[0] && s.roster[0].name) || "Ketua Umum";
-  const loadedGender = s.ketumGender || (s.roster && s.roster[0] && s.roster[0].gender) || "male";
-  const loadedRoster = Array.isArray(s.roster) && s.roster.length > 0
-    ? JSON.parse(JSON.stringify(s.roster))
-    : [{ id: "founder", name: loadedKetum, role: "Ketua Umum & Pendiri", gender: loadedGender, skillName: "Komando Pusat", skillDesc: "Lv2+: +Lobi & +0.2% Suara/Q", level: 1, xp: 0, loyalty: 96, power: 3, fund: 0.4, task: "kampanye", skin: loadedGender === "female" ? "#FED7AA" : "#FDBA74", suit: s.color || "#2563EB" }];
-  if (loadedRoster[0] && loadedRoster[0].id === "founder" && s.ketumNama) {
-    loadedRoster[0].name = s.ketumNama;
-    loadedRoster[0].gender = loadedGender;
-  }
-  app.activeGame = {
-    partai: s.partai,
-    singkatan: s.singkatan,
-    ketumNama: loadedKetum,
-    ketumGender: loadedGender,
-    kesulitan: "Kingmaker Hard",
-    color: s.color || "#2563EB",
-    logo: s.logo || "bintang",
-    ideologi: s.ideologi,
-    tahun: s.tahun,
-    kuartal: s.kuartal,
-    aksiSisa: s.aksiSisa,
-    kas: s.kas,
-    elektabilitas: s.elektabilitas,
-    lobi: s.lobi,
-    opiniPublik: typeof s.opiniPublik === "number" ? s.opiniPublik : 60,
-    risikoSkandal: typeof s.risikoSkandal === "number" ? s.risikoSkandal : 15,
-    roster: loadedRoster,
-    selectedCadreProfile: null,
-    dapilFocus: s.dapilFocus || "jabar",
-    presidencyTitle: s.presidencyTitle || null,
-    presidentCadreId: s.presidentCadreId || null,
-    presidentName: s.presidentName || null,
-    vpName: s.vpName || null,
-    cabinetPortfolio: s.cabinetPortfolio ? JSON.parse(JSON.stringify(s.cabinetPortfolio)) : null,
-    cabinetFocusId: s.cabinetFocusId || "pro_rakyat",
-    enactedDecrees: Array.isArray(s.enactedDecrees) ? [...s.enactedDecrees] : [],
-    termCount: s.termCount || 1,
-    peakSeats: s.peakSeats || 0,
-    peakElek: s.peakElek || s.elektabilitas,
-    peakKas: typeof s.peakKas === "number" ? s.peakKas : s.kas,
-    peakLobi: typeof s.peakLobi === "number" ? s.peakLobi : s.lobi,
-    totalActionsTaken: s.totalActionsTaken || 0,
-    totalRecruited: s.totalRecruited || Math.max(0, loadedRoster.length - 1),
-    termHistory: Array.isArray(s.termHistory) ? JSON.parse(JSON.stringify(s.termHistory)) : [],
-    coalitionAllies: Array.isArray(s.coalitionAllies) ? [...s.coalitionAllies] : [],
-    enactedBills: Array.isArray(s.enactedBills) ? [...s.enactedBills] : [],
-    parlemenMode: s.parlemenMode || "peta",
-    berita: s.berita,
-    beritaDetail: s.beritaDetail || s.berita,
-    beritaVisual: s.beritaVisual || "warta",
-    newsHistory: Array.isArray(s.newsHistory) ? JSON.parse(JSON.stringify(s.newsHistory)) : [],
-    showNewsModal: false,
-    showDissolveModal: false,
-    dissolvedRecap: null,
-    activeEvent: null,
-    electionResult: null
-  };
-  app.gameTab = "markas";
-  app.screen = "gameplay";
-  showToast(`Memuat ${s.partai}`);
-}
-
-// ==================== LAYAR 3: PENGATURAN ====================
+// ==================== LAYAR PENGATURAN ====================
 
 function drawSettingsScreen() {
   drawFlatBackground();
 
   const pad = Math.min(18, w * 0.045);
-  const panelW = Math.min(420, w - pad * 2);
+  const panelW = Math.min(460, w - pad * 2);
   const left = (w - panelW) / 2;
-  const top = Math.max(28, h * 0.1);
+  const top = Math.max(24, h * 0.07);
 
-  drawFlatPanel(left, top, panelW, 54, "#FFFFFF", 12, 3);
+  drawFlatPanel(left, top, panelW, 56, "#FFFFFF", 12, 4);
   ctx.fillStyle = "#0F172A";
-  ctx.font = "800 18px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("PENGATURAN", w / 2, top + 34);
+  ctx.font = "800 17px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("PENGATURAN GAME", left + 16, top + 34);
 
-  const cardY = top + 70;
-  const cardH = 264;
-  drawFlatPanel(left, cardY, panelW, cardH, "#FFFFFF", 14, 4);
-
-  const toggles = [
-    { key: "sfx", label: "Efek Suara (SFX)" },
-    { key: "bgm", label: "Musik Latar (BGM)" },
-    { key: "animasi", label: "Animasi Latar" }
+  const items = [
+    {
+      title: "Efek Suara (SFX)",
+      desc: "Suara klik tombol & notifikasi politik",
+      val: app.settings.sfx ? "AKTIF" : "MATI",
+      active: app.settings.sfx,
+      toggle: () => {
+        app.settings.sfx = !app.settings.sfx;
+        saveStorage();
+      }
+    },
+    {
+      title: "Musik Latar (BGM)",
+      desc: "Instrumen suasana ruang sidang & kampanye",
+      val: app.settings.bgm ? "AKTIF" : "MATI",
+      active: app.settings.bgm,
+      toggle: () => {
+        app.settings.bgm = !app.settings.bgm;
+        saveStorage();
+        syncAudioSettings();
+      }
+    },
+    {
+      title: "Animasi Vektor 2D",
+      desc: "Gerakan awan & bendera di latar belakang",
+      val: app.settings.animasi ? "AKTIF" : "MATI",
+      active: app.settings.animasi,
+      toggle: () => {
+        app.settings.animasi = !app.settings.animasi;
+        saveStorage();
+      }
+    },
+    {
+      title: "Kecepatan Simulasi",
+      desc: "Tempo pergantian kuartal & penghitungan suara",
+      val: app.settings.kecepatan.toUpperCase(),
+      active: true,
+      toggle: () => {
+        const order = ["Lambat", "Normal", "Cepat"];
+        const nextIdx = (order.indexOf(app.settings.kecepatan) + 1) % order.length;
+        app.settings.kecepatan = order[nextIdx];
+        saveStorage();
+        scheduleBgmLoop();
+      }
+    },
+    {
+      title: "Layar Penuh (Fullscreen)",
+      desc: "Sembunyikan bar status browser/webview",
+      val: (document.fullscreenElement || document.webkitFullscreenElement) ? "PENUH" : "AKTIFKAN",
+      active: Boolean(document.fullscreenElement || document.webkitFullscreenElement),
+      toggle: () => {
+        requestFullAppFullscreen();
+        showToast("Mode layar penuh diaktifkan");
+      }
+    }
   ];
 
-  toggles.forEach((t, idx) => {
-    const ry = cardY + 18 + idx * 54;
-    const isOn = Boolean(app.settings[t.key]);
+  const startY = top + 66;
+  const availSetH = h - startY - 76 - safeBottom;
+  const gap = 8;
+  const rowH = Math.min(60, Math.floor((availSetH - gap * (items.length - 1)) / items.length));
+
+  items.forEach((it, idx) => {
+    const ry = startY + idx * (rowH + gap);
+    drawFlatPanel(left, ry, panelW, rowH, "#FFFFFF", 12, 3);
 
     ctx.textAlign = "left";
     ctx.fillStyle = "#0F172A";
-    ctx.font = "800 13.5px system-ui, sans-serif";
-    ctx.fillText(t.label, left + 18, ry + 22);
+    ctx.font = "800 14px system-ui, sans-serif";
+    drawFittedText(it.title, left + 14, ry + rowH * 0.43, panelW - 130);
 
-    const swW = 74;
-    const swH = 34;
-    const swX = left + panelW - swW - 18;
-    drawFlatPanel(swX, ry + 3, swW, swH, isOn ? "#34D399" : "#E2E8F0", 99, 2);
+    ctx.fillStyle = "#475569";
+    ctx.font = "600 10.5px system-ui, sans-serif";
+    drawFittedText(it.desc, left + 14, ry + rowH * 0.74, panelW - 130);
 
-    ctx.fillStyle = "#0F172A";
-    ctx.font = "800 11.5px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(isOn ? "ON" : "OFF", swX + swW / 2, ry + 24);
+    const togW = 112;
+    const togH = 34;
+    const tx = left + panelW - togW - 14;
+    const ty = ry + (rowH - togH) / 2;
 
-    addButton(swX, ry + 3, swW, swH, () => {
-      app.settings[t.key] = !app.settings[t.key];
-      if (t.key === "bgm") {
-        syncAudioSettings();
-      }
-      saveStorage();
-    });
-  });
-
-  const spdY = cardY + 180;
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#0F172A";
-  ctx.font = "800 13.5px system-ui, sans-serif";
-  ctx.fillText("Kecepatan Simulasi", left + 18, spdY + 22);
-
-  const speeds = ["Lambat", "Normal", "Cepat"];
-  const spdBtnW = 58;
-  const spdGap = 6;
-  const spdStartX = left + panelW - 18 - (spdBtnW * 3 + spdGap * 2);
-
-  speeds.forEach((sp, idx) => {
-    const bx = spdStartX + idx * (spdBtnW + spdGap);
-    const active = app.settings.kecepatan === sp;
-    drawFlatPanel(bx, spdY + 4, spdBtnW, 32, active ? "#FBBF24" : "#F1F5F9", 8, active ? 2 : 0);
+    drawFlatPanel(tx, ty, togW, togH, it.active ? "#34D399" : "#E2E8F0", 8, 2);
     ctx.fillStyle = "#0F172A";
     ctx.font = "800 10.5px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(sp, bx + spdBtnW / 2, spdY + 24);
+    drawFittedText(it.val, tx + togW / 2, ty + 21, togW - 8);
 
-    addButton(bx, spdY + 4, spdBtnW, 32, () => {
-      app.settings.kecepatan = sp;
-      if (app.settings.bgm) {
-        scheduleBgmLoop();
-      }
-      saveStorage();
-    });
+    addButton(tx, ty, togW, togH, it.toggle);
   });
 
-  const backY = cardY + cardH + 18;
-  drawFlatButton(left, backY, panelW, 54, "SIMPAN & KEMBALI", null, "#34D399", "back", () => {
-    saveStorage();
-    app.screen = app.activeGame ? "gameplay" : "menu";
+  const backY = startY + (rowH + gap) * items.length + 8;
+  drawFlatButton(left, backY, panelW, 50, "SIMPAN & KEMBALI", null, "#FBBF24", "back", () => {
+    app.screen = "menu";
   });
 }
 
-// ==================== LOOP RENDER & INPUT ====================
+// ==================== TOAST & LOOP ====================
 
 function drawToast() {
   if (app.toastTimer <= 0 || !app.toast) return;
   app.toastTimer--;
-  const tw = Math.min(360, w - 32);
+
+  const tw = Math.min(340, w - 32);
   const tx = (w - tw) / 2;
-  const ty = h - 42;
-  drawFlatPanel(tx, ty, tw, 30, "#0F172A", 8, 0);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "700 11.5px system-ui, sans-serif";
+  const ty = h - 122;
+
+  drawFlatPanel(tx, ty, tw, 36, "#0F172A", 10, 0);
+  ctx.fillStyle = "#FEF08A";
+  ctx.font = "800 11px system-ui, sans-serif";
   ctx.textAlign = "center";
-  drawFittedText(app.toast, w / 2, ty + 19, tw - 20);
+  ctx.fillText(app.toast, w / 2, ty + 22);
 }
 
-function render() {
-  if (app.settings.animasi) {
-    animTick++;
-  }
+function renderLoop() {
+  animTick++;
   buttons.length = 0;
 
   if (app.screen === "menu") {
@@ -4712,18 +4602,15 @@ function render() {
   }
 
   drawToast();
-  requestAnimationFrame(render);
+  requestAnimationFrame(renderLoop);
 }
 
-function handlePointer(clientX, clientY) {
+canvas.addEventListener("pointerdown", (e) => {
   requestFullAppFullscreen();
-  ensureAudioContext();
-  if (app.settings.bgm && !bgmTimerId) {
-    scheduleBgmLoop();
-  }
+  if (app.settings.bgm) ensureAudioContext();
   const rect = canvas.getBoundingClientRect();
-  const px = clientX - rect.left;
-  const py = clientY - rect.top;
+  const px = e.clientX - rect.left;
+  const py = e.clientY - rect.top;
 
   for (let i = buttons.length - 1; i >= 0; i--) {
     const b = buttons[i];
@@ -4733,10 +4620,6 @@ function handlePointer(clientX, clientY) {
       break;
     }
   }
-}
-
-canvas.addEventListener("pointerdown", e => {
-  handlePointer(e.clientX, e.clientY);
 });
 
 window.addEventListener("resize", resize);
@@ -4746,5 +4629,6 @@ if (window.visualViewport) {
 }
 
 loadStorage();
+syncAudioSettings();
 resize();
-render();
+renderLoop();
